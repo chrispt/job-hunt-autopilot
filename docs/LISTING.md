@@ -1,4 +1,7 @@
-# job-search-agent: a self-auditing job search for Claude Code
+# Job Hunt Autopilot: a self-auditing job search for Claude Code
+
+A Claude Code plugin that runs the busywork of a job search. You make every decision. It
+installs as `job-search-agent`.
 
 **Pay what you want. Free is a valid price.**
 
@@ -52,7 +55,7 @@ Word on Windows and degrades to .docx elsewhere.
 2. `claude plugin install job-search-agent@job-hunt-autopilot`
 3. Connect Notion and Gmail, then run `/setup-job-search`
 
-Your profile and settings are saved outside the version folder, so updates do not wipe them. Desktop-app steps and updating are in the README.
+Your profile and settings are saved outside the version folder, so updates do not wipe them. Desktop-app steps are in `docs/install.md` and updating is in `docs/updating.md`.
 
 ## Honest limits
 
@@ -63,7 +66,9 @@ iCIMS as of September 2026.
 
 ## Support and donations
 
-No support contract; issues and pull requests on GitHub are welcome. If it helps, see
-`DONATING.md`. Licence: MIT.
+No support contract; issues and suggestions on GitHub are welcome (see `CONTRIBUTING.md`; pull
+requests are ported by hand because this tree is generated). If it helps, see `DONATING.md`.
+Licence: MIT.
 
-Built by Chris Pohlad-Thomas during his own search, after being laid off in July 2026.
+Built by Chris Pohlad-Thomas, an AI product manager, and used during his own job search.
+https://www.linkedin.com/in/chrispohladthomas

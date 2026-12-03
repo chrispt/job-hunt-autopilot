@@ -1,173 +1,87 @@
-# job-search-agent (community edition)
+# Job Hunt Autopilot
 
-A Claude Code plugin that runs a job search the way a disciplined assistant would: it finds
-roles on a schedule, screens them against rules you wrote down, keeps a Notion pipeline
-honest, reconciles your inbox, builds ready-to-submit application packets three times a
-week, and audits its own runs from the session transcript so it cannot overstate what it did.
-When you apply, it fills the form (files attached), sets up the LinkedIn outreach, and reads
-the review back to you. You do the last mile: login, attestations, Submit, and Send.
+**A Claude Code plugin that runs the busywork of a job search. You make every decision.**
 
-It was built for one job seeker's search over four months and then generalized. Every rule
-in it exists because something went wrong once; `context/incident-log.md` keeps the stories
-(names removed) so you can judge whether a rule applies to you.
+The plugin installs as `job-search-agent` (the repository name is Job Hunt Autopilot).
 
-**Free to use, pay what you want. If it helps you land something, see `DONATING.md`.**
+[![Latest release](https://img.shields.io/github/v/release/chrispt/job-hunt-autopilot?display_name=tag&sort=semver)](https://github.com/chrispt/job-hunt-autopilot/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Tests](https://img.shields.io/github/actions/workflow/status/chrispt/job-hunt-autopilot/tests.yml?branch=master&label=tests)](https://github.com/chrispt/job-hunt-autopilot/actions/workflows/tests.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](docs/install.md#requirements)
+[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-0f6b6b.svg)](docs/install.md)
 
-Built by Chris Pohlad-Thomas (https://github.com/chrispt) during his own search. Source and issues:
-https://github.com/chrispt/job-hunt-autopilot
+![How Job Hunt Autopilot works: Find, Screen, Tailor, Apply, Track, Measure](docs/images/how-it-works.svg)
 
-## What you need
+## What it does
 
-- **A Claude account that can run Claude Code:** a paid Claude subscription or an
-  Anthropic Console account. The desktop app requires the subscription. Anthropic's
-  [Claude Code overview](https://code.claude.com/docs/en/overview) lists which plans include
-  Claude Code today.
-- **Claude Code**, in either form:
-  - the **Claude desktop app** (macOS and Windows, Linux in beta). Claude Code is built in:
-    sign in and open the **Code** tab. Download from the overview page above.
-  - the **terminal CLI**. macOS, Linux and WSL: `curl -fsSL https://claude.ai/install.sh | bash`.
-    Windows PowerShell: `irm https://claude.ai/install.ps1 | iex`.
-- **The desktop app, if you want the weekday schedule to run by itself.** The three scheduled
-  tasks are local desktop tasks: they run on your computer and only fire while the app is open
-  and the computer is awake (turn on **Keep computer awake** in Settings if you want 8 AM
-  runs). A run missed while the computer slept is made up once, when the app opens or the
-  computer wakes. With the terminal CLI alone everything still works, but you start `/sweep`
-  and `/apply-prep` yourself.
-- **Python 3.11 or newer** (no third-party packages).
-- **Connectors you connect yourself:** Notion (required), Gmail (required for status updates
-  and LinkedIn alert digests), an Indeed job-search connector (recommended), Google Drive
-  (optional), the Claude in Chrome extension (recommended for LinkedIn postings and ATS forms).
-  In the desktop app, use **+ > Connectors** next to the prompt box in the Code tab. For
-  terminal setups see Anthropic's [MCP guide](https://code.claude.com/docs/en/mcp).
-- **A Notion workspace** (free plan works; the plugin routes routine reads through saved views,
-  which are not quota-limited).
+- **Finds roles on a schedule.** Weekday mornings it reads job-board searches and your own
+  LinkedIn alert emails, screens them against rules you wrote down, and files what survives in
+  a Notion pipeline.
+- **Builds application packets.** Three mornings a week it reads the real job description,
+  re-scores the fit, tailors your resume and cover letter from your master file, and lists
+  exactly which claims changed so you review a diff, not a document.
+- **Fills the form, then stops.** It fills the application from your profile, attaches the
+  files and sets up the LinkedIn outreach. Login, attestations, Submit and Send are yours.
+- **Keeps the pipeline honest.** It reconciles your inbox (rejections, interviews,
+  confirmations) into Notion and tells you which follow-ups are due.
+- **Audits itself.** Every run ends with a coverage block derived from the session transcript,
+  not from the model's own summary, so a skipped search shows up as skipped. A Friday review
+  covers the funnel and proposes one adjustment.
 
-## Install
+It was built for one job seeker's search over four months and then generalized. Every rule in
+it exists because something went wrong once; [`context/incident-log.md`](context/incident-log.md)
+keeps the stories (names removed).
 
-1. Install Claude Code (above) and sign in.
-2. Add this repository as a plugin marketplace and install the plugin. Use whichever fits how
-   you run Claude Code. The terminal, the desktop app's local sessions and the VS Code
-   extension read the same user settings, so installing one way makes it available in all.
-   - **Terminal:**
-     ```
-     claude plugin marketplace add chrispt/job-hunt-autopilot
-     claude plugin install job-search-agent@job-hunt-autopilot
-     ```
-   - **Inside a Claude Code session:** one command adds the marketplace and starts the install
-     (needs Claude Code 2.1.275 or later). Choose **Install for you (user scope)**:
-     ```
-     /plugin install job-search-agent --marketplace chrispt/job-hunt-autopilot
-     ```
-   - **Desktop app:** add the marketplace once (run the first terminal command, or ask Claude in
-     a Code session to run it for you), then click **+ > Plugins > Add plugin** next to the
-     prompt box, pick `job-search-agent`, and choose your user account as the scope. If you
-     have no terminal CLI, ask Claude in a Code session to run the two terminal commands above.
-   - **From a clone** (to read or change the code): `claude plugin marketplace add <path to
-     your clone>`, then the same install command.
-3. Restart Claude Code, or run `/reload-plugins`. Check that it loaded: `claude plugin list`
-   shows `job-search-agent@job-hunt-autopilot`, and typing `/` lists its skills.
-4. Connect the connectors above.
-5. Run `/setup-job-search` (it may be listed as `/job-search-agent:setup-job-search`). It
-   checks connectors and Python, creates the Notion database and its saved views, writes the
-   ids into `data/notion.json`, and walks you through your profile
-   (`context/candidate-profile.md`), accuracy rules, search queries (`data/queries.json`),
-   screens (`data/screens.json`), and the three scheduled tasks.
-6. Run `/sweep` once with you watching, then `/apply-prep 1`.
+## Quick start
 
-If `claude` is not found after installing the CLI, open a new terminal window. If the
-marketplace will not clone, try the full URL, `https://github.com/chrispt/job-hunt-autopilot.git`.
-If the plugin does not appear, run `/reload-plugins` and check the **Errors** tab in `/plugin`.
-
-## Where your settings live, and updating
-
-Your profile, Notion ids, queries, screens and config are saved automatically in Claude Code's
-persistent data folder for this plugin, which survives updates:
-`~/.claude/plugins/data/job-search-agent-job-hunt-autopilot/` (on Windows,
-`C:\Users\<you>\.claude\plugins\data\...`). Two small hooks do it: at session start your
-saved files are restored into the plugin folder, and when a turn ends anything you changed is
-saved. The saved files are `context/candidate-profile.md`, `context/accuracy-rules.md`,
-`context/config.md`, `data/notion.json`, `data/queries.json`, `data/screens.json`,
-`data/exclusions.md` and the pipeline snapshot. Uninstalling the plugin removes that folder
-unless you pass `--keep-data`.
-
-To update:
+You need Claude Code (the desktop app or the terminal CLI), Python 3.11 or newer, and a Notion
+workspace. Full requirements, including the connectors, are in [docs/install.md](docs/install.md).
 
 ```
-claude plugin marketplace update job-hunt-autopilot
-claude plugin update job-search-agent@job-hunt-autopilot
+claude plugin marketplace add chrispt/job-hunt-autopilot
+claude plugin install job-search-agent@job-hunt-autopilot
 ```
 
-Restart Claude Code. Your saved files are restored into the new version folder. If a release
-changed a data file you have customized (for example `data/screens.json` in 0.2.7), the first
-session after the update tells you; your copy stays in use, so read `CHANGELOG.md` and merge the
-new defaults by hand if they matter to you. Marketplaces added from GitHub do not auto-update by
-default, so nothing changes until you run the update. The scheduled tasks live outside the
-plugin folder, in `~/.claude/scheduled-tasks/`, and survive updates.
+Then restart Claude Code (or run `/reload-plugins`), connect Notion and Gmail, and run
+`/setup-job-search`. It creates the Notion database and saved views and walks you through your
+profile, accuracy rules, search queries, screens and the scheduled tasks. Run `/sweep` once
+while you watch, then `/apply-prep 1`.
 
-**Coming from 0.2.x:** your setup is in the old version folder, not the data folder. After
-updating, your first session prints the exact command; or run it yourself, with the old folder
-under `~/.claude/plugins/cache/job-hunt-autopilot/job-search-agent/`:
+- [docs/install.md](docs/install.md): requirements, connectors, every install route (terminal,
+  in-session command, desktop app, clone), and troubleshooting.
+- [docs/updating.md](docs/updating.md): where your settings are saved, update commands, and
+  moving from 0.2.x.
+- [docs/how-it-works.md](docs/how-it-works.md): how a day runs and what is in the box.
 
-```
-python <plugin folder>/scripts/userdata.py import <old version folder>
-```
+## Design principles
 
-To check what is saved at any time: `python <plugin folder>/scripts/userdata.py status`. The
-hooks need `python`, `python3` or `py` on your PATH; if saving is not happening, `status` says
-the folder is not restored, and running `userdata.py apply` once by hand fixes it.
-
-## How a day runs
-
-1. **Weekday mornings, `daily-sweep`.** Takes a lock, refreshes two date-windowed views,
-   reads the queue and applied views, and decides a discovery gate from one SQL aggregate:
-   under the threshold of fresh above-floor roles → full mode (every query × location plus
-   every LinkedIn alert digest); over it → light mode (digests plus a few core Remote
-   searches). `scripts/discover.py` turns the session transcript into screened, deduped
-   candidates; the model scores and creates rows; `scripts/audit.py` prints a coverage block
-   derived from the transcript. Then email reconciliation, then the report: packets ready,
-   standouts, Top 3, outreach owed with drafts, follow-ups due.
-2. **Mon/Wed/Fri, `apply-prep`.** Reads the ranked queue, prefers standouts (a company where
-   you know someone; that role also goes on a referral hold so the ask goes out first), reads the JD through a ladder that works unattended,
-   re-scores, gates, tailors your resume and cover letter from your master file, makes PDFs,
-   drafts outreach, writes a manifest with a "claims changed vs master" section, and sets
-   `Packet Ready`.
-3. **You and the agent, `/apply <Company>`:** it fills the application from your profile and
-   standing answers, attaches the packet's PDFs, and stops at Submit for your check; after you
-   submit, it opens one LinkedIn tab per contact with the note typed in, and you click Send.
-4. **Fridays, `funnel-review`.** Funnel metrics, packets built vs submitted, a coverage audit
-   of the week's sweeps, rejection patterns, a standing-queue re-screen when a rule changed,
-   and the pipeline snapshot refresh.
-
-## What is in the box
-
-| Piece | What it does |
-|---|---|
-| `skills/` | `daily-sweep`, `apply-prep`, `apply-assist`, `interview-prep`, `referral-match`, `funnel-review`, `cert-nudge`, `setup` |
-| `commands/` | `/sweep`, `/apply`, `/apply-prep`, `/interview-prep`, `/job-status`, `/referral-match`, `/setup-job-search` |
-| `agents/job-agent.md` | The conversational front door |
-| `scripts/` | Transcript audit, discovery pipeline, digest parser, intake screen, dedup, row compaction, lock, snapshot merge; tests in `scripts/tests` |
-| `context/` | Your profile and rules (templates), Notion schema and views, ATS learnings, the incident log |
-| `data/` | Queries and gate, screen rules, exclusions, Notion ids (gitignored) |
-| `scheduled-tasks/` | The three wrapper prompts the setup skill installs |
-
-## Principles this tool holds
-
-- **Nothing submits, sends, or fabricates.** The automation boundary is in
+- **Nothing submits, sends, or fabricates.** The automation boundary is written down in
   `context/ats-learnings.md`. The agent fills only what your profile and standing answers
   cover; attestations, logins, uncovered questions, Submit and Send are yours.
 - **Coverage claims come from the transcript,** never from the model's own summary.
 - **Rules live in data files** (`queries.json`, `screens.json`, `exclusions.md`), not in prose.
 - **The daily output is something you can act on in ten minutes,** not a longer list.
-- **Only TOS-clean sources:** job-board MCPs and your own LinkedIn alert emails and
-  connections export. No scrapers.
+- **Only terms-of-service-clean sources:** job-board connectors, your own LinkedIn alert emails
+  and your connections export. No scrapers.
 
 ## Privacy
 
-Everything runs inside your own accounts and machine. `data/notion.json`, the pipeline
-snapshot, run files, and locks are gitignored. Your profile and rules are files you own;
-do not publish a fork without scrubbing them.
+Everything runs inside your own accounts and on your own machine. `data/notion.json`, the
+pipeline snapshot, run files and locks are gitignored. Your profile and rules are files you
+own; do not publish a fork without scrubbing them. To report a security problem, see
+[SECURITY.md](SECURITY.md).
+
+## Contributing
+
+Issues and suggestions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Release notes are
+in [CHANGELOG.md](CHANGELOG.md).
+
+## Built by
+
+Built by Chris Pohlad-Thomas, an AI product manager, and used during his own job search.
+[LinkedIn](https://www.linkedin.com/in/chrispohladthomas) | [GitHub](https://github.com/chrispt)
 
 ## License
 
-MIT. See `LICENSE`. Donations welcome, never required: `DONATING.md`. Release notes in
-`CHANGELOG.md`; the product page text is `docs/LISTING.md`.
+MIT. See [LICENSE](LICENSE). The product page text is in [docs/LISTING.md](docs/LISTING.md).
+Donations are welcome and never required: see [DONATING.md](DONATING.md).

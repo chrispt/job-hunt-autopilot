@@ -1,13 +1,12 @@
 # Release checklist (maintainer only)
 
 This tree is generated from the private source edition by `packaging/build_community.py`.
-Never edit it by hand; edit the source, rebuild, and re-run the leak scan.
+Never edit it by hand; edit the source (or `packaging/templates/`), rebuild, and re-run the leak scan.
 
 ## History note
 
-On 2026-10-06 the public history was squashed to a single commit after a sanitization pass
-(employer names had reached the incident log and test data). Older tags and releases were
-removed. Do not restore them from any local backup.
+Public history was squashed to a single commit in October and again in December 2026; older
+tags and releases were removed. Do not restore them from a local backup.
 
 ## Check a release the way a new user installs it
 
@@ -34,8 +33,9 @@ still resolves.
    `CHANGELOG.md` entry in the templates, commit.
 2. `python packaging/build_community.py --out ../job-search-agent-community --zip`
    (fails on any leak; fix the redaction, never the output).
-3. In this directory: review `git diff`, commit, tag `vX.Y.Z`, push with tags, attach the zip
-   to the release.
+3. In this directory: review `git diff`, commit, push, and wait for the `tests` workflow
+   (Linux and Windows, Python 3.11 and 3.13) to pass. Then tag `vX.Y.Z`, push the tag, and
+   attach the zip to the release.
 
 ## What never ships
 

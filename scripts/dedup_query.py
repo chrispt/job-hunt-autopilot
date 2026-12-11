@@ -106,22 +106,93 @@ def default_data_source():
         return "collection://<data_source_id from data/notion.json>"
 
 
-def sql_for(cands, data_source=None):
-    """Fallback/confirmation query covering every candidate company under every known spelling."""
+NOTION_ROW_CAP = 100
+WARN_AT = 80  # a result this close to the cap may be truncated
+
+
+def _lit(v):
+    return "'" + v.replace("'", "''") + "'"
+
+
+def like_pattern(title):
+    """LIKE pattern for a candidate title: its title core as ordered tokens joined by %, so
+    "Senior Product Manager | Applied AI" matches a row stored as "Product Manager \\| Applied
+    AI" (Notion escapes the pipe) and a location variant, while an unrelated role at the same
+    company does not. None when the title has no usable core."""
+    toks = [t for t in title_core(title or "").split(" ") if t]
+    return "%" + "%".join(toks) + "%" if toks else None
+
+
+def _like_matches(pattern, role):
+    """Emulate the SQL LIKE (case-insensitive, % wildcard) on a stored Role, for the estimate."""
+    parts = [p for p in pattern.lower().split("%") if p]
+    low = (role or "").lower().replace("\\", "")
+    pos = 0
+    for p in parts:
+        i = low.find(p, pos)
+        if i < 0:
+            return False
+        pos = i + len(p)
+    return True
+
+
+def sql_for(cands, data_source=None, rows=None):
+    """Confirmation query. Each candidate is its own clause: company under every known spelling
+    AND Role LIKE its title core, so the result stays under Notion's 100-row cap (2026-12-11:
+    selecting every row at each company hit the cap on most runs). `expected_rows` is counted from
+    the local rows when given; `warning` is set when that could reach the cap."""
     data_source = data_source or default_data_source()
-    names = []
+    names, clauses, patterns = [], [], []
+    company_col = "LOWER(TRIM(REPLACE(Company, '❌', '')))"
     for c in cands:
         raw = (c.get("company") or "").strip()
         if not raw:
             continue
+        spellings = []
         for v in (raw, normalize_company(raw), normalize_company(raw).title()):
+            if v and v not in spellings:
+                spellings.append(v)
             if v and v not in names:
                 names.append(v)
-    quoted = ", ".join("'" + n.replace("'", "''") + "'" for n in names)
+        in_list = ", ".join("LOWER(" + _lit(n) + ")" for n in spellings)
+        pat = like_pattern(c.get("title") or c.get("role"))
+        clause = f"{company_col} IN ({in_list})"
+        if pat:
+            clause = f"({clause} AND LOWER(Role) LIKE {_lit(pat.lower())})"
+            patterns.append((normalize_company(raw), pat))
+        else:
+            clause = f"({clause})"
+            patterns.append((normalize_company(raw), None))
+        if clause not in clauses:
+            clauses.append(clause)
+    quoted = ", ".join(_lit(n) for n in names)
     sql = (f'SELECT Company, Role, Status, "Job URL" FROM "{data_source}" '
-           f"WHERE LOWER(TRIM(REPLACE(Company, '❌', ''))) IN ({', '.join('LOWER(' + repr(n) + ')' for n in names)})")
-    return {"in_list": names, "distinct_companies": len({normalize_company(c.get('company') or '') for c in cands if c.get('company')}),
-            "in_list_size": len(names), "sql": sql, "simple_in": quoted}
+           f"WHERE {' OR '.join(clauses)}")
+    expected = None
+    if rows:
+        seen = set()
+        for i, r in enumerate(rows):
+            comp = normalize_company(r.get("Company") or r.get("company") or "")
+            role = r.get("Role") or r.get("role") or r.get("title") or ""
+            for nc, pat in patterns:
+                if comp == nc and (pat is None or _like_matches(pat, role)):
+                    seen.add(i)
+                    break
+        expected = len(seen)
+    out = {"in_list": names, "distinct_companies": len({normalize_company(c.get('company') or '') for c in cands if c.get('company')}),
+           "in_list_size": len(names), "sql": sql, "simple_in": quoted, "clauses": len(clauses),
+           "expected_rows": expected, "warning": None}
+    if expected is not None and expected >= WARN_AT:
+        out["warning"] = (f"expected {expected} rows against Notion's {NOTION_ROW_CAP}-row cap: the result may be "
+                          f"truncated. Split the candidates into two queries and run both.")
+    return out
+
+
+def _print_expected(s):
+    if s.get("expected_rows") is not None:
+        print(f"Expected rows from the local join: {s['expected_rows']} (Notion cap {NOTION_ROW_CAP})")
+    if s.get("warning"):
+        print("WARNING: " + s["warning"])
 
 
 def main(argv=None):
@@ -151,6 +222,7 @@ def main(argv=None):
             print(f"- new {n.get('company')} | {n.get('title')}{sib}")
         s = res["sql"]
         print(f"\nConfirmation SQL covers {s['distinct_companies']} distinct companies with {s['in_list_size']} spellings:\n{s['sql']}")
+        _print_expected(s)
 
 
 if __name__ == "__main__":

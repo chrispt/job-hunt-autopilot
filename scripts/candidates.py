@@ -15,15 +15,17 @@ import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from audit import default_transcript, load_transcript, iter_tool_results, classify_alert_subject  # noqa: E402
+from audit import default_transcript, load_transcript, iter_tool_results, is_single_subject  # noqa: E402
 from parse_linkedin_digest import bodies_from_text, parse_digest  # noqa: E402
 
 FIELD = re.compile(r"\*\*(Job Title|Job Id|Company|Location|Posted on|Job Type|Compensation|View Job URL):\*\*\s*(.*)")
-# Only the "You may be a fit for X's Y role" shape is a real single-job recommendation, and
-# audit.classify_alert_subject uses the same rule, so this is the only subject form that ever
-# reaches parse_single_subject. A second, looser "<Role> at <Company>" pattern lived here until
-# 2026-09-18; it matched multi-listing digests too and handed back the first listing as if it
-# were the whole email, which is how those digests passed as fully-described singles.
+# "You may be a fit for X's Y role" used to be treated as a one-job email fully described by its
+# subject. Since 2026-12-11 audit.classify_alert_subject calls every alert a digest, because
+# those emails now carry several jobs, so the sweep opens them all. This pattern survives only
+# as a fallback: a thread of that shape that was never opened is still emitted as a needs_open
+# candidate so the discovery report names it. A looser "<Role> at <Company>" pattern lived here
+# until 2026-09-18; it matched multi-listing digests and handed back the first listing as if it
+# were the whole email.
 SINGLE_SUBJECT = re.compile(r"^You may be a fit for (.+?)[’‘']s (.+?) role", re.I)
 
 
@@ -81,7 +83,7 @@ def extract(recs, until_text=None, alert_sender="jobalerts-noreply@linkedin.com"
                     if not any(alert_sender in (m.get("sender") or "") for m in msgs):
                         continue
                     subj = msgs[0].get("subject") if msgs else ""
-                    if classify_alert_subject(subj) == "single":
+                    if is_single_subject(subj):
                         singles[t.get("id")] = subj
             except Exception:
                 pass

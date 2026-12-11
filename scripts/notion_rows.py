@@ -32,7 +32,8 @@ sys.path.insert(0, HERE)
 from normalize import row_side_track, side_tracks  # noqa: E402
 
 DEFAULT_FIELDS = ["Company", "Role", "Status", "Priority", "Track", "Match %", "Source", "Job URL", "Created", "Packet Ready",
-                  "Date Applied", "Follow Up Date", "Outreach Sent", "Application Confirmed", "url"]
+                  "Date Applied", "Follow Up Date", "Outreach Sent", "Application Confirmed", "Company Size", "Size Source",
+                  "url"]
 
 
 def load_result(path):
@@ -76,16 +77,23 @@ def days_old(created, today):
 #                                                                  rows); a hold, apply-by = sent + 3
 #                                                                  business days
 #   Referral received / Referral not received / Referral hold lifted   resolved
-# Case-sensitive on purpose: referral-match writes "Known contact: ... referral ask drafted"
-# in lower case, which records a contact, not a packet's ask. Other "Referral hold: ..." prose
-# (an employer's referral rule, say) matches nothing here.
+#   Known contact: <name> (<title>) - referral ask drafted <date>    legacy form written by
+#                                                                  referral-match before 2026-12-11:
+#                                                                  drafted, not sent (ask owed, tagged
+#                                                                  format = known_contact)
+# The Referral ... forms are case-sensitive on purpose. The lower-case "referral ask drafted"
+# is read only inside a `Known contact:` line (the legacy form above). Other "Referral hold: ..."
+# prose (an employer's referral rule, say) matches nothing here.
 _ISO = r"\d{4}-\d{2}-\d{2}"
 REFERRAL_RE = re.compile(
     r"Referral hold: ask (?P<hkind>drafted|sent) (?P<hdate>" + _ISO + r")"
     r"(?:, apply by (?P<happly>" + _ISO + r"))?(?: \((?P<hcontact>[^)]*)\))?"
     r"|Referral ask (?P<kind>drafted|sent)(?: (?P<date>" + _ISO + r"))?(?: \((?P<contact>[^)]*)\))?"
-    r"|(?P<resolved>Referral (?:received|not received|hold lifted))"
+    r"|(?P<resolved>Referral (?P<outcome>received|not received|hold lifted))"
+    r"|Known contact: (?P<kname>[^(\n<\u2014\u2013]+?)(?: \([^)]*\))?\s*[-\u2014\u2013]+\s*"
+    r"(?i:referral ask drafted)(?: (?P<kdate>" + _ISO + r"))?"
 )
+_OUTCOMES = {"received": "received", "not received": "not_received", "hold lifted": "lifted"}
 HOLD_BUSINESS_DAYS = 3
 
 
@@ -101,14 +109,19 @@ def add_business_days(iso, n):
 def referral_state(notes, today):
     """Return None when Notes carry no referral-ask line, else a dict whose `state` is
     ask_owed (drafted, never confirmed sent: not warm, no hold), hold (sent, apply-by ahead),
-    hold_due (sent, apply-by today or past) or resolved."""
+    hold_due (sent, apply-by today or past) or resolved (`outcome`: received, not_received or
+    lifted)."""
     if not isinstance(notes, str):
         return None
     st = None
     for m in REFERRAL_RE.finditer(notes):
         prev = st or {}
         if m.group("resolved"):
-            st = {**prev, "state": "resolved"}
+            st = {**prev, "state": "resolved", "outcome": _OUTCOMES[m.group("outcome")]}
+            continue
+        if m.group("kname") is not None:
+            st = {"state": "ask_owed", "contact": m.group("kname").strip() or prev.get("contact"),
+                  "drafted": m.group("kdate"), "format": "known_contact"}
             continue
         kind = m.group("hkind") or m.group("kind")
         when = m.group("hdate") or m.group("date")
@@ -127,10 +140,63 @@ def referral_state(notes, today):
     return {k: v for k, v in st.items() if v is not None} if st else None
 
 
+# refer.me requests (skills/referral-match step 7): "Refer.me request sent <date> - status:
+# matched | viewed | confirmed | denied." The last such line decides.
+REFERME_RE = re.compile(r"Refer\.me request sent(?: (?P<date>" + _ISO + r"))?[^<\n]*?status:\s*"
+                        r"(?P<status>matched|viewed|confirmed|denied)", re.I)
+
+
+def refer_me_status(notes):
+    """{"status", "date"} of the latest refer.me line in Notes, or None."""
+    if not isinstance(notes, str):
+        return None
+    last = None
+    for m in REFERME_RE.finditer(notes):
+        last = {"status": m.group("status").lower(), "date": m.group("date")}
+    return {k: v for k, v in last.items() if v} if last else None
+
+
+# "Needs the candidate <date>: <reason>" marks a row apply-prep declined for a reason only the candidate can
+# settle (out-of-region hybrid, below the salary floor, a policy question). "Needs the candidate resolved
+# <date>: <their call>" closes it. The last line decides. Convention: context/notion-schema.md.
+# A marker's text ends at a line break or at the next known marker on the same line.
+_STOP = (r"(?= (?:Referral |Needs the candidate |Packet (?:in)?complete |JD screen:|ATS terms:|Known contact:|"
+         r"Ghosted |Final nudge |Refer\.me request)|<|\n|$)")
+NEEDS_RE = re.compile(r"Needs the candidate (?P<resolved>resolved )?(?P<date>" + _ISO + r")\s*:?\s*(?P<reason>.*?)" + _STOP)
+
+
+def needs_decision(notes):
+    """{"needs_decision": True, "reason", "date"} while an unresolved `Needs the candidate` line is the
+    last one in Notes, else None."""
+    if not isinstance(notes, str):
+        return None
+    last = None
+    for m in NEEDS_RE.finditer(notes):
+        last = None if m.group("resolved") else {"needs_decision": True, "date": m.group("date"),
+                                                 "reason": m.group("reason").strip()}
+    return last
+
+
+# "Packet incomplete <date>: <what is missing>" marks a packet whose PDF check did not finish
+# (apply-prep leaves Packet Ready empty in that case). "Packet complete <date>" closes it.
+PACKET_RE = re.compile(r"Packet (?P<kind>incomplete|complete) (?P<date>" + _ISO + r")\s*:?\s*(?P<reason>.*?)" + _STOP)
+
+
+def packet_incomplete(notes):
+    """{"date", "reason"} while an unresolved `Packet incomplete` line is the last one, else None."""
+    if not isinstance(notes, str):
+        return None
+    last = None
+    for m in PACKET_RE.finditer(notes):
+        last = None if m.group("kind") == "complete" else {"date": m.group("date"), "reason": m.group("reason").strip()}
+    return last
+
+
 def warm_signals(notes):
     """Warm-path markers read from the FULL Notes (before compact() truncates them), for
     scripts/queue_rank.py: known_contact (a `Known contact:` line), hiring_team_contact,
-    referral_received, ask_sent. Empty list when none."""
+    referral_received, ask_sent, refer_me_denied (the latest refer.me line says denied).
+    Empty list when none."""
     if not isinstance(notes, str):
         return []
     low = notes.lower()
@@ -143,6 +209,9 @@ def warm_signals(notes):
         out.append("referral_received")
     if "referral hold: ask sent" in low or "referral ask sent" in low:
         out.append("ask_sent")
+    rm = refer_me_status(notes)
+    if rm and rm["status"] == "denied":
+        out.append("refer_me_denied")
     return out
 
 
@@ -187,6 +256,16 @@ def compact(obj, fields, today, limit=None, referral=False, exclude_tracks=(), t
             sig = warm_signals(f.get("Notes"))
             if sig:
                 rec["warm_signals"] = sig
+        # Notes markers that apply-prep and the sweep act on. Read from the full Notes, so they
+        # are present whether or not --referral was given.
+        nd = needs_decision(f.get("Notes"))
+        if nd:
+            rec["needs_decision"] = True
+            rec["needs_decision_reason"] = nd["reason"]
+            rec["needs_decision_date"] = nd["date"]
+        pk = packet_incomplete(f.get("Notes"))
+        if pk:
+            rec["packet_incomplete"] = pk
         if isinstance(rec.get("Notes"), str):
             rec["Notes"] = re.sub(r"\s+", " ", rec["Notes"])
             if not full_notes:

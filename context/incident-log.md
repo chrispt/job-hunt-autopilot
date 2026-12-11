@@ -216,3 +216,50 @@ lived only in auto-memory, so they reached a session by chance.
 is available. Enforced in `skills/interview-prep/SKILL.md` (`/interview-prep`), routed from
 `agents/job-agent.md`, and surfaced from `skills/daily-sweep/SKILL.md` Part 2 step 5 when a row
 moves to Interviewing.
+
+## 2026-12-11: digest preamble and the "You may be a fit" emails
+
+On 12-10 and 12-11, 17 LinkedIn listings parsed with the title "Hi the candidate," and the intro sentence
+("<Company> is hiring for a <Title> role. This is based on your alert for ...") as the company.
+LinkedIn had added a greeting and an intro line ahead of the first listing; the header patterns
+knew neither, and `parse_digest` always trusted the forward reading even when the backward one
+was clean. In the same sweeps a two-job body with no dashed line between the jobs yielded one
+listing, and "You may be a fit" emails, which had been single-job mail screened by subject,
+now carried several jobs and were still skipped as singles.
+**Rule:** greeting and intro lines are headers and the intro names the alert; a forward reading
+that fails its sanity checks yields to a backward one that passes, flagged "used backward
+reading"; extraction closes a listing at every "View job" link so a missing separator cannot
+merge two jobs. Every LinkedIn alert is a digest and is opened. Enforced in
+`scripts/parse_linkedin_digest.py`, `scripts/audit.py` (`classify_alert_subject`), the Part 1
+step 2 prose in `skills/daily-sweep/SKILL.md`, and `scripts/tests/test_parse_digest.py`.
+
+## 2026-12-11: referral attribution, the invisible backlog, and re-read declines
+
+Four faults in one morning report. (1) `referral-match` wrote a lowercase `Known contact: ...
+referral ask drafted` Notes line that `notion_rows.py` did not parse, so `queue_rank.py` counted
+the row warm with no ask ever sent, and a denied refer.me request on a Source = Referral row also
+counted warm, which inflated the weekly warm target. (2) The sweep pulled its queue and packet
+views without `--referral`, so no report listed an ask owed or a hold due. (3) 57 packets sat
+unsubmitted, 35 of them older than 14 days and about half Enablement, because `apply-prep` built
+three per run regardless and the age-out view excludes packet rows; some were marked ready with
+the PDF check skipped. (4) The 12-08 and 12-10 reports filled the Top 3 with rows `apply-prep` had
+already declined (out-of-state hybrid, below the salary floor), and each run re-read the same
+postings because no marker recorded the decline.
+**Rule:** one dated marker family for referral state, written by both skills; `warm_state` in
+`queue_rank.py` separates sent, drafted, contact and denied; the sweep carries `--referral` and
+leads with owed asks and due holds; `ranking.packet_backlog_max` caps the backlog, stale packets
+are proposed for Withdrawn or Aged Out, and Packet Ready needs a finished PDF check;
+`Needs the candidate <date>: <reason>` records a decline only the candidate can settle. Enforced in
+`scripts/notion_rows.py`, `scripts/queue_rank.py`, `skills/apply-prep/SKILL.md`,
+`skills/daily-sweep/SKILL.md`, `skills/referral-match/SKILL.md` and
+`scripts/tests/test_packet_backlog.py`.
+
+## 2026-12-11: dedup missed an escaped pipe, and the confirmation query hit the cap
+
+"Senior Product Manager \| Applied AI" at one employer came back as a new role on two days: Notion
+returns the pipe escaped, `normalize.py` kept the backslash, and the title-core split needs
+whitespace on both sides of a pipe. Separately the confirmation SQL selected every row at each
+candidate company, so most runs hit Notion's 100-row cap and could not prove a candidate was new.
+**Rule:** the normalizer drops backslash escapes and the pipe split is tolerant; the confirmation
+SQL carries a per-candidate `Role LIKE` on the title core and prints the expected row count with a
+warning near the cap. Enforced in `scripts/normalize.py` and `scripts/dedup_query.py`.

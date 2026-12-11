@@ -108,5 +108,72 @@ class BadgeShifts(unittest.TestCase):
         self.assertEqual(parse_digest(body)["count"], 1)
 
 
+class GreetingAndIntroLayout(unittest.TestCase):
+    """2026-12-10 and 12-11: 17 listings parsed with title "Hi the candidate," and the intro sentence as
+    company, because the header patterns knew neither the greeting nor the intro line."""
+
+    def setUp(self):
+        self.r = parse_digest(_read(os.path.join(FIX, "digest_2026-12-11_intro.txt")))
+
+    def test_greeting_and_intro_are_not_fields(self):
+        self.assertEqual(self.r["count"], 3)
+        first = self.r["listings"][0]
+        self.assertEqual((first["title"], first["company"], first["location"]),
+                         ("Senior Product Manager, AI", "Northwind Labs", "Remote"))
+        self.assertEqual(self.r["flagged"], [])
+
+    def test_alert_name_comes_from_the_intro_line(self):
+        self.assertEqual(self.r["listings"][0]["alert"], "AI Product Manager")
+
+    def test_greeting_matches_any_first_name(self):
+        for greeting in ("Hi the candidate,", "Hi Maria,", "Hello Jean-Luc,", "Hey Sam!"):
+            body = greeting + "\n\nPM\nAcme\nDenver, CO\nView job: https://www.linkedin.com/comm/jobs/view/7/?x\n"
+            l = parse_digest(body)["listings"][0]
+            self.assertEqual((l["title"], l["company"]), ("PM", "Acme"), greeting)
+
+    def test_greeting_shaped_titles_and_companies_survive(self):
+        body = "Hi Tech Product Manager\nHi Tech Corp\nDenver, CO\nView job: https://www.linkedin.com/comm/jobs/view/8/?x\n"
+        l = parse_digest(body)["listings"][0]
+        self.assertEqual((l["title"], l["company"]), ("Hi Tech Product Manager", "Hi Tech Corp"))
+
+    def test_backward_reading_wins_when_forward_is_junk_and_is_flagged(self):
+        # a preamble line no header pattern knows: forward reads it as the title
+        body = ("Good morning the candidate, here is your digest\nA role we think fits\n\nProduct Manager\nAcme\nDenver, CO\n"
+                "View job: https://www.linkedin.com/comm/jobs/view/9/?x\n")
+        l = parse_digest(body)["listings"][0]
+        self.assertEqual((l["title"], l["company"], l["location"]), ("Product Manager", "Acme", "Denver, CO"))
+        self.assertIn("used backward reading", l["flags"])
+
+    def test_forward_still_wins_when_backward_is_the_one_shifted(self):
+        body = "Product Manager\nAcme\nDenver, CO\nBrand new badge string\nView job: https://www.linkedin.com/comm/jobs/view/2/?x\n"
+        l = parse_digest(body)["listings"][0]
+        self.assertEqual(l["location"], "Denver, CO")
+        self.assertNotIn("used backward reading", l["flags"])
+
+
+class MissingSeparator(unittest.TestCase):
+    """A two-job body with no dashed line between the jobs yielded one listing."""
+
+    def test_two_jobs_without_a_separator_stay_two(self):
+        r = parse_digest(_read(os.path.join(FIX, "digest_2026-12-11_no_separator.txt")))
+        self.assertEqual(r["count"], 2)
+        self.assertEqual(r["link_ids"], 2)
+        self.assertEqual(r["unparsed_ids"], [])
+        a, b = r["listings"]
+        self.assertEqual((a["title"], a["company"], a["location"]), ("Product Manager, Agents", "Adventure Works", "Chicago, IL"))
+        self.assertEqual((b["title"], b["company"], b["location"]), ("Technical Program Manager", "Tailspin Toys", "Remote"))
+        self.assertEqual(r["flagged"], [])
+
+    def test_alert_header_after_a_link_applies_to_the_next_job_only(self):
+        body = ("Your job alert for First Alert in United States\nA\nB\nDenver, CO\nView job: https://www.linkedin.com/comm/jobs/view/1/?x\n"
+                "<strong class=\"x\">Second Alert</strong>\nC\nD\nAustin, TX\nView job: https://www.linkedin.com/comm/jobs/view/2/?x\n")
+        a, b = parse_digest(body)["listings"]
+        self.assertEqual((a["alert"], b["alert"]), ("First Alert", "Second Alert"))
+
+    def test_existing_ten_job_fixture_still_reconciles(self):
+        r = parse_digest(_read(os.path.join(FIX, "digest_2026-09-07.txt")))
+        self.assertEqual((r["count"], r["link_ids"], r["unparsed_ids"]), (10, 10, []))
+
+
 if __name__ == "__main__":
     unittest.main()

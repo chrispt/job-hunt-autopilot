@@ -44,6 +44,48 @@ class Dedup(unittest.TestCase):
         self.assertIn("voda ai", s["in_list"])
         self.assertIn("REPLACE(Company, '❌', '')", s["sql"])
 
+    def test_epam_escaped_pipe_title_is_a_duplicate(self):
+        rows = [{"Company": "Example Systems", "Role": "Senior Product Manager \\| Applied AI", "Status": "To Apply", "Job URL": ""}]
+        res = dedup_query.dedup([{"company": "Example Systems", "title": "Senior Product Manager | Applied AI"}], rows)
+        self.assertEqual(len(res["duplicate"]), 1)
+        self.assertEqual(len(res["new"]), 0)
+
+
+class ConfirmationSqlRoleFilter(unittest.TestCase):
+    """2026-12-11: the confirmation SQL selected every row at each company and hit Notion's
+    100-row cap on most runs. Each candidate now carries a Role LIKE on its title core."""
+
+    def test_each_candidate_has_a_role_like(self):
+        s = dedup_query.sql_for([{"company": "Example Systems", "title": "Senior Product Manager | Applied AI"},
+                                 {"company": "Acme", "title": "Deployment Manager, NYC"}])
+        self.assertEqual(s["clauses"], 2)
+        self.assertIn("LOWER(Role) LIKE '%product%manager%'", s["sql"])
+        self.assertIn("LOWER(Role) LIKE '%deployment%manager%'", s["sql"])
+        self.assertEqual(s["sql"].count(" OR "), 1)
+
+    def test_quote_in_company_is_escaped(self):
+        s = dedup_query.sql_for([{"company": "O'Reilly", "title": "Product Manager"}])
+        self.assertIn("'O''Reilly'", s["sql"])
+
+    def test_expected_rows_counts_only_matching_roles(self):
+        rows = [{"Company": "Acme", "Role": "Product Manager, Growth"},
+                {"Company": "Acme", "Role": "Senior Product Manager \\| AI"},
+                {"Company": "Acme", "Role": "Office Manager"},
+                {"Company": "Other", "Role": "Product Manager"}]
+        s = dedup_query.sql_for([{"company": "Acme", "title": "Product Manager"}], rows=rows)
+        self.assertEqual(s["expected_rows"], 2)
+        self.assertIsNone(s["warning"])
+
+    def test_warns_when_the_result_could_reach_the_cap(self):
+        rows = [{"Company": "Acme", "Role": f"Product Manager {i}"} for i in range(85)]
+        s = dedup_query.sql_for([{"company": "Acme", "title": "Product Manager"}], rows=rows)
+        self.assertEqual(s["expected_rows"], 85)
+        self.assertIn("100", s["warning"])
+
+    def test_no_local_rows_means_no_estimate(self):
+        s = dedup_query.sql_for([{"company": "Acme", "title": "Product Manager"}])
+        self.assertIsNone(s["expected_rows"])
+
 
 class DedupDirectorTitles(unittest.TestCase):
     """The four roles the 2026-10-06 sweep wrongly skipped. Each existing row is a different

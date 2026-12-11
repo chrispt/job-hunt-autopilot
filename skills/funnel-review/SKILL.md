@@ -76,7 +76,10 @@ Report, this week vs. the prior week where meaningful:
   visible; don't bury it.
 - **Response rate** — of roles Applied more than 7 days ago, what fraction moved to any of
   Interviewing/Offer/Rejected vs. still sitting at Applied with no reply.
-- **Interview rate** — fraction of Applied roles that reached Interviewing or Offer.
+- **Interview rate**: fraction of applied roles that reached an interview. One definition
+  everywhere (this review, `company_size.py report`, the dashboard): a row with a Date
+  Applied counts as interviewed when it has an Interview Date or its Status is Interviewing
+  or Offer, even if it was rejected later.
 - **Warm vs cold** (added 2026-10-26): the interview rate split by whether a person was
   behind the application. This is the number the warm-first gate (apply-assist step 5a) is
   meant to move, so report it every week, lifetime and last 30 days. One SQL aggregate does
@@ -120,6 +123,34 @@ Report, this week vs. the prior week where meaningful:
   Status) and report "N of <target>" warm AI PM applications, plus the last four weeks if the
   rows are in hand. A drafted-only ask is not warm.
 
+- **Interview rate by company size** (added 2026-12-05). One SQL aggregate (count it against
+  the SQL quota), saved as returned to `runs/<date>/size_agg.json`:
+  ```sql
+  SELECT COALESCE("Company Size",'(unknown)') AS size, "Size Source" AS size_source,
+         CASE WHEN "Source" = 'Referral' OR lower("Notes") LIKE '%known contact:%'
+              OR lower("Notes") LIKE '%referral hold: ask sent%'
+              OR lower("Notes") LIKE '%referral ask sent%'
+              OR lower("Notes") LIKE '%referral received%' THEN 'warm' ELSE 'cold' END AS path,
+         COUNT(*) AS apps,
+         SUM(CASE WHEN "Status" IN ('Interviewing','Offer')
+                  OR "date:Interview Date:start" IS NOT NULL THEN 1 ELSE 0 END) AS interviews
+  FROM "<collection>" WHERE "date:Date Applied:start" IS NOT NULL
+    AND COALESCE("Track",'') <> 'Side Gig' GROUP BY size, size_source, path
+  ```
+  Then `scripts/company_size.py report runs/<date>/size_agg.json --pulled <ISO time of the
+  query>` and paste its table. The headline bands are sourced sizes (LinkedIn, Indeed,
+  Posting); Estimate and Unknown are their own rows, and the rows add up to the applied
+  total, which must equal the PM applied count from the warm/cold aggregate. The Warm column
+  is there because referrals cluster at large employers, so size and warmth are mixed: say
+  so when a large band looks better. **Wording rule:** report counts with n ("2 of 31"),
+  never a bare percentage for a band under `min_n` (20, `data/screens.json`
+  "company_size"); when the script prints the three wider groups, lead with those. To pin
+  figures that will be published, add `--freeze`: it writes the table to
+  `runs/size-report/company-size-<pull date>.json` and will not overwrite it, so a quoted
+  number can always be traced to its pull. `runs/` belongs to the installed version folder
+  and is gone after a plugin update, so copy a frozen file you intend to cite to the Career
+  folder.
+
 ## 3. Rejection-pattern analysis (the learning loop)
 
 Pull every page with `Rejected = true` (Side Gig rows excluded; a side-track rejection says
@@ -154,6 +185,16 @@ confirm — don't edit `daily-sweep`'s SKILL.md yourself.
   a run of the sweep was missed it says so rather than writing.
 - **Stuck roles**: anything sitting in the same Status for an unusually long time relative
   to its stage (e.g., Interviewing with no Interview Date set, or no update in 3+ weeks).
+- **Company size backstop** (added 2026-12-05). Read the "⚙ Size missing" view (applied
+  rows with no Company Size; id in `data/notion.json` `views.size_missing`), pipe each page
+  through `notion_rows.py --json --fields "Company,Role,Status,Date Applied,Interview Date,Company Size,Size Source,url"`
+  and run `scripts/company_size.py todo`. The view only shows unsized rows, so `propagate`
+  and `conflicts` need the sized siblings too: when a company in `lookup` may already be
+  sized on an older row, check before looking it up. Fill `propagate` rows directly, look up
+  the few new companies by the source order in apply-assist's company-size step, write them
+  with `company_size.py plan` (it emits only Company Size and Size Source), and list any
+  `conflicts` and any company left unsized for the candidate. If `views.size_missing` is still
+  empty the view has not been created yet: say so and skip this item.
 - Any new candidate for `../../data/exclusions.md` based on this week's evaluations.
 
 ## 5. Standing-queue re-screen (added 2026-08-04)

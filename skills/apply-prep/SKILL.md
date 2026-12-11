@@ -17,7 +17,9 @@ The automation boundary in `../../context/ats-learnings.md` holds: nothing here 
 sends, or fabricates.
 
 **Invocation:** scheduled task (default 3 packets), `/apply-prep` (3), `/apply-prep 1`,
-`/apply-prep <Company>`.
+`/apply-prep <Company>`. The 3 is a ceiling, not a quota: once the packet backlog is at its cap
+(Selecting candidates, step 0) the run builds fewer, or none. An explicit request for a
+specific role (`/apply-prep <Company>`, or the candidate naming it) always builds that role.
 
 ## Setup
 
@@ -35,13 +37,38 @@ sends, or fabricates.
    (`../../context/notion-schema.md`): "⚙ Packets ready" (skip list; also report any packet
    older than 7 days as "built, not submitted"), "⚙ Ranked queue" page 1, "⚙ Outreach owed"
    (for the notification count). Compact each with `notion_rows.py`, adding `--referral` to
-   the first two so every row carries its referral-ask state (apply-assist step 5a).
+   the first two so every row carries its referral-ask state (apply-assist step 5a). Write the
+   "⚙ Packets ready" page to `runs/<date>/packets.json` as well; step 0 below reads it.
    `notion_rows.py` leaves Track = "Side Gig" rows out by default; keep it that way.
    Those short-term hourly applications are a side track, never a packet candidate
    (`../../context/notion-schema.md`, "Side tracks").
 
 ## Selecting candidates
 
+0. **Backlog cap (added 2026-12-11).** On 2026-12-11 there were 57 unsubmitted packets, 35 or
+   more older than 14 days, about half Enablement, and each run still built three more. Run
+   `$PY $S/queue_rank.py runs/<date>/packets.json --submit-list --json` and read
+   `packets_usable` against `backlog_max` (`ranking.packet_backlog_max` in
+   `../../data/screens.json`, 10). `packets_usable` leaves out rows with an unresolved `Needs the candidate`
+   line or a `Packet incomplete` line.
+   - **Under the cap:** build as below.
+   - **At or over the cap:** build only a **warm** packet (`warm: true` from step 1: ask sent,
+     referral received, hiring-team contact) or an **AI PM tier-0** packet (`track_tier` 0).
+     Take no cold Enablement, no other track and no senior-level non-AI-PM role, even if it ranks
+     next. A warm role with an owed ask counts as a path, not as warm, so it waits. If no
+     candidate qualifies, build nothing and say so.
+   - **Spend the rest of the run on the backlog:** re-check liveness of the oldest packets, in
+     `packet_age_days` order, as many as time allows (the ladder and the employer-ATS
+     confirmation in step 1 of "Per role"; unattended, `liveness unconfirmed` is not dead). For
+     each packet whose posting is closed, or whose posting is older than the age-out windows in
+     `../../context/notion-schema.md` ("Age-out convention") with no warm path, **PROPOSE** Withdrawn
+     (closed, with the evidence) or Aged Out (stale) in the report. **Write nothing** to those
+     rows: the age-out view excludes packet rows, so these proposals are the only place a stale
+     packet gets looked at, and the candidate confirms them. Report how many were re-checked, how many are
+     proposed and how many are still live.
+   - Finish any row carrying a `Packet incomplete` line before building anything new: the
+     documents exist, so only the PDF export and `ats_check.py parse` are left. It does not count
+     toward the packets built.
 1. **Order and gate.** The ranked queue is already sorted by track (AI PM, then everything
    else, then Enablement / Adoption), then title level (Manager and plain PM titles ahead of
    Senior, Principal, Staff, Lead, Director and Head titles), then newest first, then Priority
@@ -63,7 +90,10 @@ sends, or fabricates.
    path appears later (the ask is sent, a contact is named), the row becomes eligible on the
    next run.
 2. Skip: any row already in "⚙ Packets ready"; any company in `data/exclusions.md`; any row
-   whose Notes carry `Aged Out` or a closed signal.
+   whose Notes carry `Aged Out` or a closed signal; **any row with an unresolved `Needs the candidate`
+   line** (`packet_block_reason: "decision"` from `queue_rank.py`). Do not read its posting
+   again: a decline already recorded stays declined until the candidate answers. List it in the report
+   once, as part of the "needs the candidate" batch below.
 3. **Re-screen** the six: write `{title, company, source, salary}` for each to
    `runs/<date>/prep_candidates.json` and run `$PY $S/screen.py runs/<date>/prep_candidates.json`.
    A `discard` bucket hit means the row was created before the rule existed: do not prep it,
@@ -89,6 +119,15 @@ sends, or fabricates.
    take the next candidate. The salary-floor question apply-assist would ask the candidate live is
    answered conservatively here: **no packet** for a clearly below-floor posting; list it as
    "needs the candidate's call" instead.
+   **Record every decline only the candidate can settle (added 2026-12-11).** A hybrid or on-site role
+   needing a move away from your home region, a posting clearly below the salary floor with no differentiator,
+   a conflict or policy question, a structural gap they may want to waive: append one Notes line,
+   `Needs the candidate <today>: <reason>` (format and who reads it in `../../context/notion-schema.md`,
+   "Needs the candidate decision marker"), in the same `notion-update-page` as any `JD screen:` line. The
+   reason is one clause they can answer yes or no to. This marker is what stops the next run, and
+   the morning report's Top 3, from re-reading and re-listing the same row (reports on 12-08 and
+   12-10 did). A failed gate that is not a decision (below the 55% floor after the JD read, a
+   screen discard, a closed posting) takes no marker: propose Withdrawn or Aged Out instead.
 3. **Tailor** from the local master `.docx` (path in config.md). If `G:` is absent, stop the
    run here with a clear line; do not tailor from the Drive markdown. Write `terms.json` and
    carry the backed terms exactly as apply-assist steps 5b and 6 (headline, summary,
@@ -101,10 +140,15 @@ sends, or fabricates.
      $d = $w.Documents.Open($in); $d.ExportAsFixedFormat([string]$out, 17); $d.Close(); $w.Quit() } -ArgumentList $in,$out
    if (-not (Wait-Job $job -Timeout 90)) { Stop-Job $job; Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object {$_.StartTime -gt (Get-Date).AddMinutes(-2)} | Stop-Process -Force; 'PDF: pending (Word timed out)' }
    ```
-   On failure write `PDF: pending` in the manifest; the docx alone is still a packet.
+   On failure write `PDF: pending` in the manifest. **A packet is ready only when its PDF check
+   completed** (added 2026-12-11): the PDF exported and `ats_check.py parse` ran on it. A packet
+   whose PDF check was skipped or timed out is **incomplete**: keep the documents and the
+   manifest, leave Packet Ready empty (step 9), and list it as "packet incomplete". Before this
+   rule such a packet was marked ready and joined the backlog.
    Then the **ATS checks** from apply-assist step 8 (`ats_check.py coverage` and `parse`),
    with one fix-and-re-export on a parse FAIL. With `PDF: pending`, run coverage against the
-   tailored `.docx` instead and record the parse result as `SKIPPED (no PDF)`.
+   tailored `.docx` instead and record the parse result as `SKIPPED (no PDF)`; that packet is
+   incomplete, as above. A parse FAIL that survives the one fix is incomplete too.
 5. **Cover letter** when the role calls for one (apply-assist step 7).
 6. **Referral ask** exactly as apply-assist step 5a: a confirmed roster match gets the
    `Referral ask drafted <today> (<contact>)` Notes line and its referral ask is drafted into
@@ -122,8 +166,14 @@ sends, or fabricates.
    thread before drafting (ats-learnings.md).
 8. **Manifest** per apply-assist step 8a, including the **ATS check** and
    **claims-changed-vs-master** sections and the "What the candidate must do" list with the
-   platform-specific traps.
-9. **Notion:** `Packet Ready = today`, Resume URL / Cover Letter URL, Notes append (including
+   platform-specific traps. Look up the **company size** here (apply-assist's company-size
+   step under 8a; unattended, so Indeed `get_company_data` first, then a headcount in the
+   JD, then `Estimate`) and add the manifest line `Company size: <band> (<source>)`.
+9. **Notion:** `Packet Ready = today` **only when the PDF check completed** (step 4). For an
+   incomplete packet leave Packet Ready empty and append `Packet incomplete <today>: <what is
+   missing>` (for example `PDF check pending (Word timed out)`); a later run that finishes the
+   check sets Packet Ready and appends `Packet complete <today>`. Resume URL / Cover Letter URL, Company Size and Size
+   Source (left empty when no source gave a clear band), Notes append (including
    the `ATS terms:` line, and the `Referral ask drafted` line from step 6 when there is one;
    never a `Referral hold:` line, which records a Send this run did not see). One
    `notion-update-page` per role.
@@ -134,12 +184,16 @@ sends, or fabricates.
   no hold yet). Packet ready: <Company> <Role> [+N more]. Outreach owed: <count from the
   view>." Count every `ask_owed` row from the views, not only this run's, and lead with it
   whenever N > 0. Send nothing if no packet was built and no ask is owed.
-- Report, in this order: **referral asks owed** (contact, company, channel, the ask text
+- Report, in this order: **backlog line first**: `packets_usable` of the cap, whether the run was
+  capped, and what the capped run did (re-checked N oldest packets, M proposed for Withdrawn or
+  Aged Out, with the evidence for each, none written). Then **referral asks owed** (contact, company, channel, the ask text
   itself so the candidate can send it from the report, and how many days it has waited since
   drafting); holds due (`hold_due`, apply direct now);
   packets built (company, role, folder, score, JD rung, PDF status, outreach drafted vs owed); skipped candidates with the reason (gate, screen, unreadable,
-  track-only cold Enablement, closed signal, liveness unconfirmed, below floor or out-of-region on-site needing the candidate's call); the "paths tried" table; the three
-  environment lines; packets older than 7 days still unsubmitted.
+  track-only cold Enablement, closed signal, liveness unconfirmed, below floor or out-of-region on-site needing the candidate's call); the **needs the candidate** batch (every row declined this run for
+  a reason only they can settle, with the `Needs the candidate` line written, plus rows skipped because
+  they already carried one, one line each for a yes or no); **packet incomplete** rows; the
+  "paths tried" table; the three environment lines; packets older than 7 days still unsubmitted.
 - Release the lock.
 
 ## Guardrails

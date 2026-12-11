@@ -120,11 +120,24 @@ For each matched role:
 - Leave **Source** alone at draft time. Set **Source = "Referral"** (already an existing
   Source option) only once the candidate confirms the ask went out; a drafted ask is not a warm
   application (changed 2026-11-12, see `skills/apply-assist` step 5a).
-- Append to **Notes**: `Known contact: <Name> (<Title>) — referral ask drafted <date>.` Append,
-  don't overwrite existing Notes content.
+- Append to **Notes**, never overwriting what is there, the **same dated markers `apply-assist`
+  step 5a uses**, because `scripts/notion_rows.py --referral` reads those and nothing else:
+  - `Known contact: <Name> (<Title>).` (who the contact is; it says nothing about an ask),
+  - `Referral ask drafted <date> (<Name>)` (the ask is written and **not sent**: the role is
+    now "ask owed", not warm, and the morning report lists it with the days it has waited).
+  - **Only once the candidate confirms they clicked Send** (never from a typed draft), append
+    `Referral hold: ask sent <sent date>, apply by <sent date + 3 business days> (<Name>)` and
+    set Source = "Referral". That line starts the hold clock. A referral that arrives is
+    `Referral received <date>: <link or "submitted by contact">`.
+  - The lowercase `Known contact: <Name> (<Title>), referral ask drafted <date>.` form this step
+    used to write is retired (2026-12-11): the parser read it as a bare contact, `queue_rank.py` counted
+    the row warm, and the ask never reached the owed list. Existing rows with that line are read
+    as drafted, not sent.
 - Leave **Status** untouched — a drafted ask isn't a status change.
-- **Idempotency:** if a Notes entry for this contact already exists (same name, same or later
-  date), don't duplicate it on a re-run.
+- **Idempotency:** if a `Known contact:` or `Referral ask drafted` entry for this contact already
+  exists (same name, same or later date, in either the old or the new form), don't duplicate it
+  on a re-run, and never add a draft line to a row whose state is already `hold`, `hold_due` or
+  `resolved`.
 
 For a refer.me shortlist role from step 4, Notion is untouched until the candidate reports back that
 they actually submitted a request. Once they do, append to that role's **Notes** (same append-
@@ -132,7 +145,9 @@ only, idempotent convention): `Refer.me request sent <date> — status: matched 
 confirmed | denied.` Set **Source = "Referral"** here too, so warm and cold referrals roll up
 under the same Source option; the Notes prefix (`Known contact:` vs `Refer.me request sent`)
 is what distinguishes them. If the candidate later reports a status change (viewed, confirmed,
-denied), append a new dated line rather than editing the old one.
+denied), append a new dated line rather than editing the old one. The latest line decides, and
+`queue_rank.py` treats a row whose only referral evidence is a **denied** refer.me request as
+not warm, even though Source reads Referral (2026-12-11); say so when you set Source on one.
 
 ## 8. Output a manifest
 

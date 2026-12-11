@@ -40,6 +40,34 @@ class Singles(unittest.TestCase):
                 self.assertIsNone(candidates.parse_single_subject(subject))
 
 
+class SingleFallback(unittest.TestCase):
+    """Since 2026-12-11 the sweep opens every alert, "You may be a fit" included. An unopened one
+    is still recovered from its subject as a needs_open candidate, and an opened one is parsed
+    from its body (several jobs) with no subject-only record."""
+    S = "jobalerts-noreply@linkedin.com"
+
+    def _recs(self, opened):
+        def r(role, content, ts):
+            return {"type": role, "timestamp": ts, "message": {"role": role, "content": content}}
+        recs = [r("assistant", [{"type": "tool_use", "id": "s", "name": "mcp__g__search_threads", "input": {"query": "x"}}], "2026-12-11T12:00:01Z"),
+                r("user", [{"type": "tool_result", "tool_use_id": "s", "content": json.dumps({"threads": [
+                    {"id": "f1", "messages": [{"sender": self.S, "subject": "You may be a fit for Acme’s Head of AI role"}]}]})}], "2026-12-11T12:00:02Z")]
+        if opened:
+            body = "Head of AI\nAcme\nRemote\nView job: https://www.linkedin.com/comm/jobs/view/11/?x\n\n---------------------------\n\nPM\nBeta\nDenver, CO\nView job: https://www.linkedin.com/comm/jobs/view/12/?x\n"
+            recs += [r("assistant", [{"type": "tool_use", "id": "g", "name": "mcp__g__get_thread", "input": {"threadId": "f1"}}], "2026-12-11T12:00:03Z"),
+                     r("user", [{"type": "tool_result", "tool_use_id": "g", "content": json.dumps({"messages": [{"plaintextBody": body}]})}], "2026-12-11T12:00:04Z")]
+        return recs
+
+    def test_unopened_is_a_needs_open_candidate(self):
+        c = candidates.extract(self._recs(False))
+        self.assertEqual([(x["company"], x.get("needs_open")) for x in c], [("Acme", True)])
+
+    def test_opened_yields_every_listing_in_the_body(self):
+        c = candidates.extract(self._recs(True))
+        self.assertEqual(sorted(x["company"] for x in c), ["Acme", "Beta"])
+        self.assertFalse(any(x.get("needs_open") for x in c))
+
+
 @unittest.skipUnless(os.path.exists(REAL), "real transcript not present")
 class RealExtract(unittest.TestCase):
     def test_counts(self):

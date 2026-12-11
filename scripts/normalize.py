@@ -30,9 +30,17 @@ BARE_RANK = {
 REJECTION_PREFIX = "❌"  # the red X the pipeline prefixes onto rejected companies
 _PUNCT = re.compile(r"[.,&™®'\"!?:;()\[\]{}/\|+*#@$%^~`<>=]")
 _WS = re.compile(r"\s+")
+# Notion returns markdown-escaped punctuation in titles ("Product Manager \| Applied AI"). Drop the
+# backslash so the escaped and plain spellings of one title normalize the same (2026-12-11).
+_ESCAPE = re.compile(r"\\(?=[^\sA-Za-z0-9])")
+
+
+def _unescape(s: str) -> str:
+    return _ESCAPE.sub("", s)
 
 
 def _basic(s: str) -> str:
+    s = _unescape(s)
     s = s.replace(REJECTION_PREFIX, " ")
     s = s.lower().strip()
     s = _PUNCT.sub(" ", s)
@@ -67,8 +75,9 @@ def title_core(title: str) -> str:
     function); callers should flag them for review, not auto-skip."""
     if not title:
         return ""
-    t = re.sub(r"\([^)]*\)", " ", title)
-    core = normalize_title(re.split(r"\s[-–,|]\s|,", t, maxsplit=1)[0])
+    t = re.sub(r"\([^)]*\)", " ", _unescape(title))
+    # a pipe splits with or without spaces around it; other separators need whitespace on both sides
+    core = normalize_title(re.split(r"\s[-\u2013,]\s|\s*\|\s*|,", t, maxsplit=1)[0])
     if core and set(core.split()) <= BARE_RANK:
         # "Director, IT PMO" and "Director, AI Governance" are different roles, not variants of
         # one function. Keep the whole title (minus parenthetical qualifiers) as the core.

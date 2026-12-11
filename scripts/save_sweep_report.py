@@ -34,7 +34,8 @@ SWEEP_MARKER = re.compile(r'scheduled-task name=\\?"daily-job-sweep\\?"|job-sear
 def reports_dir(config_path):
     """Folder from the '| Sweep reports |' row, or None when absent or still a placeholder."""
     try:
-        text = open(config_path, encoding="utf-8").read()
+        with open(config_path, encoding="utf-8") as fh:
+            text = fh.read()
     except OSError:
         return None
     for line in text.splitlines():

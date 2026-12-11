@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.10.0 (2026-12-11)
+
+- **The morning report names what is owed.** Part 3 now leads with referral asks you have not
+  sent (with days waiting), then holds that have run out, then the top 5 packets to submit next
+  with one total line. One call builds the lists: `queue_rank.py packets.json --submit-list
+  --also ranked.json`.
+- **Honest warm attribution.** Each row gets a `warm_state` (sent, hiring_team,
+  source_referral, drafted, contact, denied, none). A drafted ask, a bare contact and a denied
+  refer.me request are not warm. `referral-match` writes the same dated Notes lines as
+  `apply-assist`; the old lowercase `Known contact: ... referral ask drafted` line is read as
+  drafted, not sent.
+- **Packet backlog cap.** `ranking.packet_backlog_max` (10) in `data/screens.json`. At the cap,
+  `apply-prep` builds only warm or first-choice-track packets and proposes Withdrawn or Aged Out
+  for dead or stale old packets without writing them. A packet is ready only when its PDF check
+  finished; otherwise Notes carry `Packet incomplete <date>: <what is missing>`.
+- **Decision marker.** When `apply-prep` declines a role for a reason only you can settle, it
+  appends `Needs the candidate <date>: <reason>` to Notes and skips the row from then on; the
+  report lists such rows once for a yes or no.
+- **LinkedIn digests.** The parser handles the greeting and "<Company> is hiring for a ...
+  role" intro lines, reconciles listings against the job links in the email, and every alert
+  email, "You may be a fit" included, is opened as a digest.
+- **Dedup.** Escaped pipes (`\|`) in Notion titles no longer defeat the match, and the
+  confirmation SQL filters Role per candidate so it stays under Notion's 100-row cap.
+- **Hidden-text AI traps.** Every application is checked for text a human cannot see but a
+  chatbot reads, before documents are written and again on the live form.
+- **If you are updating:** copy the new `packet_backlog_max` and `submit_list_size` keys from
+  the shipped `data/screens.json` "ranking" block if you have customized it. No Notion schema
+  change.
+
+## 0.9.0 (2026-12-05)
+
+- **Company-size tracking.** Two new Notion select properties, `Company Size` (1-50, 51-200,
+  201-1000, 1001-5000, 5001-10000, 10001+) and `Size Source` (LinkedIn, Indeed, Posting,
+  Estimate), set when a packet is built. New `scripts/company_size.py` maps source text to a
+  band, plans a backfill for applications already sent, and reports the interview rate by
+  company size with "x of n" and a 95% interval. Sourced sizes are the headline; Estimate
+  and Unknown are separate rows, so the rows add up to your applied total. `--freeze` writes
+  the figures to a dated file so numbers you publish do not drift. The funnel review reports
+  the table every week.
+- **If you are updating:** add the two select properties to your Notion database with the
+  exact option names above (no commas), create the "⚙ Size missing" view from
+  `context/notion-schema.md`, and put its id in `data/notion.json` under
+  `views.size_missing`. If you have customized `data/screens.json`, copy the new
+  `company_size` block from the shipped file. Until the properties exist, the funnel
+  review's size query fails; nothing else depends on them.
+
 ## 0.8.1 (2026-12-03)
 
 - **"Head of" and "Managing Principal" titles are flagged instead of discarded at intake.**

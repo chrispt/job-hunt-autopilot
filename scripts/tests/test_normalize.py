@@ -65,5 +65,27 @@ class TitleCoreBareRank(unittest.TestCase):
         self.assertEqual(title_core("Director of Product, Growth"), "director of product")
 
 
+class EscapedPipeTitles(unittest.TestCase):
+    """2026-12-11: Notion returns "\\|" in titles, so "Senior Product Manager \\| Applied AI" at one employer
+    came back as new on two days running."""
+    ESCAPED = "Senior Product Manager \\| Applied AI"
+    PLAIN = "Senior Product Manager | Applied AI"
+
+    def test_escaped_and_plain_normalize_the_same(self):
+        self.assertEqual(normalize_title(self.ESCAPED), normalize_title(self.PLAIN))
+        self.assertNotIn("\\", normalize_title(self.ESCAPED))
+
+    def test_escaped_and_plain_share_a_core(self):
+        self.assertEqual(title_core(self.ESCAPED), title_core(self.PLAIN))
+        self.assertEqual(title_core(self.ESCAPED), "product manager")
+
+    def test_pipe_splits_without_surrounding_spaces(self):
+        self.assertEqual(title_core("Product Manager|Applied AI"), "product manager")
+        self.assertEqual(title_core("Product Manager \\|Applied AI"), "product manager")
+
+    def test_company_backslash_stripped(self):
+        self.assertEqual(normalize_company("Acme \\& Sons, Inc."), normalize_company("Acme & Sons, Inc."))
+
+
 if __name__ == "__main__":
     unittest.main()

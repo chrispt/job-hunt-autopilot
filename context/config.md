@@ -9,7 +9,7 @@ this file instead of inlining ids or paths. `/setup-job-search` fills in the pla
 |---|---|
 | Python | `<path to python 3.11+>` (Git Bash form too, e.g. `/c/Python314/python`). Always run with `PYTHONIOENCODING=utf-8`; pipeline text carries `❌` and `™` characters that break the default Windows console codec |
 | Plugin root at runtime | `${CLAUDE_PLUGIN_ROOT}`; if empty, the installed plugin path under `~/.claude/plugins/cache/<marketplace>/job-search-agent/<version>/` |
-| Scripts | `${CLAUDE_PLUGIN_ROOT}/scripts/`: `audit.py`, `discover.py`, `candidates.py`, `screen.py`, `dedup_query.py`, `parse_linkedin_digest.py`, `normalize.py`, `notion_rows.py`, `queue_rank.py`, `hygiene.py`, `lock.py`, `snapshot_build.py`, `ats_check.py` (JD term coverage and PDF parse check; uses `pypdf` if installed, `python -m pip install pypdf`, and reports SKIPPED without it); tests in `scripts/tests/` |
+| Scripts | `${CLAUDE_PLUGIN_ROOT}/scripts/`: `audit.py`, `discover.py`, `candidates.py`, `screen.py`, `dedup_query.py`, `parse_linkedin_digest.py`, `normalize.py`, `notion_rows.py`, `queue_rank.py`, `hygiene.py`, `company_size.py`, `lock.py`, `snapshot_build.py`, `ats_check.py` (JD term coverage and PDF parse check; uses `pypdf` if installed, `python -m pip install pypdf`, and reports SKIPPED without it); tests in `scripts/tests/` |
 | Run files | `${CLAUDE_PLUGIN_ROOT}/runs/<date>/` (ephemeral) |
 | Sweep reports | `<your documents folder>\Sweep Reports\<YYYY-MM-DD>.md`, one per daily-sweep run, written before the final message. Keep it outside the plugin folder: `runs/` is gone after an update |
 | Locks | `${CLAUDE_PLUGIN_ROOT}/data/locks/<task>.lock`, 3 h staleness |
@@ -35,6 +35,7 @@ what is saved. `scripts/audit.py` on the next scheduled run proves which instruc
 | Binding | Value | Notes |
 |---|---|---|
 | Indeed job search | `mcp__<indeed server id>__search_jobs` | Find the id with a tool search for `search_jobs`; pin the full name here so the right server answers |
+| Indeed company data | `mcp__<indeed server id>__get_company_data` | Company metadata including number of employees; used for Company Size. Check that the company it matched is the one on the row |
 | Indeed job details | `mcp__<indeed server id>__get_job_details` | Takes the `JOBSEARCH_...` id from a search result, not the short link. First rung of the JD read ladder |
 | LinkedIn alert sender | `jobalerts-noreply@linkedin.com` | Also in `data/queries.json` for `audit.py`. Set up LinkedIn job alerts (email, daily) for each of your queries |
 

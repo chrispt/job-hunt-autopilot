@@ -13,7 +13,14 @@ are introduced by a <strong> line; those are stripped before indexing.
 Two independent readings are taken per block: forward (title/company/location are the first
 three surviving lines) and backward (the last three surviving lines before "View job" after
 badge filtering). When they disagree, or a field fails a sanity check, the listing is kept
-AND flagged for review. Flags are never silent discards.
+AND flagged for review. Flags are never silent discards. When the forward reading fails its
+sanity checks and the backward one passes them, the backward reading is used and the listing
+keeps a flag saying so (2026-12-11: a greeting and an intro sentence ahead of the first listing
+were read as title and company on 17 listings).
+
+Extraction is reconciled against the unique job links in the body: every "View job" line closes
+a listing whether or not a dashed separator follows it, so a missing separator cannot merge two
+jobs into one.
 
 CLI:
   parse_linkedin_digest.py FILE            FILE is plaintext, or the get_thread JSON result
@@ -32,6 +39,10 @@ HEADER_PATTERNS = [
         r"^see all jobs", r"^edit alert", r"^new jobs from your other alerts", r"^<strong",
         r"^this email was intended", r"^learn why", r"^you are receiving", r"^unsubscribe",
         r"^©", r"linkedin and the linkedin logo", r"^results from the new ai-powered",
+        # greeting for any first name ("Hi the candidate,") and the single-company intro layout
+        # ("<Company> is hiring for a <Title> role. This is based on your alert for <name>.")
+        r"^(hi|hello|hey|dear)\s+[^\s,]+(\s+[^\s,]+)?\s*[,!:]\s*$",
+        r"^.+\bis hiring (for|an?)\b.*\b(role|position)\b", r"^this is based on your alert",
     )
 ]
 # Badge / boilerplate lines that can sit between location and "View job". Counts may carry
@@ -87,7 +98,13 @@ def looks_like_badge_or_junk(s: str) -> bool:
     return is_badge(s2) or bool(re.match(r"^\d", s2)) or s2.lower().startswith("apply with") or bool(SALARY_LINE.match(s2))
 
 
+ALERT_IN_INTRO = re.compile(r"this is based on your alert for\s+(.+?)\s*\.?\s*$", re.I)
+
+
 def alert_name_from(line: str):
+    m = ALERT_IN_INTRO.search(line)
+    if m:
+        return m.group(1).strip().strip("\"'\u201c\u201d\u2018\u2019").strip() or None
     m = re.match(r"^your job alert for (.+?) in ", line, re.I)
     if m:
         return m.group(1).strip()
@@ -95,6 +112,38 @@ def alert_name_from(line: str):
     if m:
         return m.group(1).strip()
     return None
+
+
+def _split_on_links(block):
+    """Split one separator-delimited block after every "View job" line, so two jobs with no
+    dashed line between them stay two listings. Trailing lines with no link stay attached to
+    the last piece (they carry alert-section headers and tracking-URL fragments)."""
+    pieces, cur = [], []
+    for raw in block:
+        cur.append(raw)
+        if VIEW_JOB.search(raw):
+            pieces.append(cur)
+            cur = []
+    if cur:
+        if pieces:
+            pieces.append(cur)
+        else:
+            pieces = [cur]
+    return pieces
+
+
+def _sane(title, company, location):
+    """Sanity checks shared by both readings; returns the list of failures."""
+    bad = []
+    if looks_like_place(title) or is_header(title) or title.lower().startswith("apply with"):
+        bad.append("title looks like a place or header")
+    if company.lower() in PLACE_WORDS or company.lower().startswith("apply with") or is_header(company):
+        bad.append("company looks like a place/badge")
+    if looks_like_badge_or_junk(location):
+        bad.append("location looks like a badge")
+    if not (title and company and location):
+        bad.append("fewer than three fields")
+    return bad
 
 
 def parse_digest(body: str) -> dict:
@@ -108,14 +157,21 @@ def parse_digest(body: str) -> dict:
         else:
             cur.append(raw)
     blocks.append(cur)
-    for block in blocks:
+    pieces = [p for block in blocks for p in _split_on_links(block)]
+    for block in pieces:
         lines = [l.strip() for l in block]
-        for l in lines:
+        view_idx = next((i for i, l in enumerate(lines) if VIEW_JOB.search(l)), None)
+        for i, l in enumerate(lines):
+            if view_idx is not None and i > view_idx:
+                break
             n = alert_name_from(l)
             if n:
                 alert = n
-        view_idx = next((i for i, l in enumerate(lines) if VIEW_JOB.search(l)), None)
         if view_idx is None:
+            for l in lines:  # trailing piece with no link: a later section header names the next alert
+                n = alert_name_from(l)
+                if n:
+                    alert = n
             continue
         m = VIEW_JOB.search(lines[view_idx])
         job_id = m.group(1)
@@ -130,14 +186,16 @@ def parse_digest(body: str) -> dict:
         reasons = []
         if fwd != bwd:
             reasons.append(f"forward/backward disagree: fwd={fwd} bwd={bwd}")
-        if looks_like_place(title):
-            reasons.append("title looks like a place")
-        if company.lower() in PLACE_WORDS or company.lower().startswith("apply with"):
-            reasons.append("company looks like a place/badge")
-        if looks_like_badge_or_junk(location):
-            reasons.append("location looks like a badge")
-        if not (title and company and location):
-            reasons.append("fewer than three fields")
+        fwd_bad = _sane(title, company, location)
+        # the forward reading is suspect when it fails a check, or when its location is not a place
+        # while the backward reading's location is (an unrecognized preamble line shifted the fields)
+        fwd_suspect = bool(fwd_bad) or (not looks_like_place(location) and looks_like_place(bwd[2]))
+        if fwd_suspect and fwd != bwd and not _sane(*bwd) and not looks_like_place(bwd[1]):
+            # the backward reading passes the checks: trust it, keep a flag
+            title, company, location = bwd
+            reasons.append("used backward reading")
+        else:
+            reasons.extend(fwd_bad)
         rec = {
             "job_id": job_id,
             "url": f"https://www.linkedin.com/jobs/view/{job_id}",
@@ -151,7 +209,10 @@ def parse_digest(body: str) -> dict:
             rec["flags"] = reasons
             flagged.append(rec)
         listings.append(rec)
-    return {"listings": listings, "flagged": flagged, "count": len(listings)}
+    link_ids = sorted(set(VIEW_JOB.findall(body)))
+    got = {l["job_id"] for l in listings}
+    return {"listings": listings, "flagged": flagged, "count": len(listings),
+            "link_ids": len(link_ids), "unparsed_ids": [i for i in link_ids if i not in got]}
 
 
 def bodies_from_text(txt: str):
@@ -195,7 +256,8 @@ def _main(argv):
                     out.append(r)
         result = out
     else:
-        txt = open(args[0], encoding="utf-8").read()
+        with open(args[0], encoding="utf-8") as fh:
+            txt = fh.read()
         result = [parse_digest(b) for b in bodies_from_text(txt)]
     if as_json:
         print(json.dumps(result, ensure_ascii=False, indent=1))

@@ -11,6 +11,7 @@
     "packets_ready": "view://<id>",
     "added_last_7_days": "view://<id>",
     "age_out_candidates": "view://<id>",
-    "snapshot_slice": "view://<id>"
+    "snapshot_slice": "view://<id>",
+    "size_missing": "view://<id>"
   }
 }

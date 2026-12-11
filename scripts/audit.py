@@ -139,21 +139,28 @@ def norm_pair(search, location):
 SINGLE_SUBJECT = re.compile(r"^You may be a fit for .+?[’‘']s .+? role", re.I)
 
 
-def classify_alert_subject(subject) -> str:
-    """'single' = a one-job recommendation ("You may be a fit for X's Y role"), fully described
-    by its subject, so it can be screened without opening. EVERYTHING ELSE is a 'digest': a
-    multi-listing alert email that must be opened, because its subject names only the first of
-    six or so listings. A missing subject (search_threads with view THREAD_VIEW_METADATA_ONLY
-    omits it) lands here too, and is flagged rather than trusted.
+def is_single_subject(subject) -> bool:
+    """True for the "You may be a fit for X's Y role" subject shape. Kept for code that still
+    names that shape (candidates.py uses it to recover an unopened one from its subject)."""
+    return bool(subject and SINGLE_SUBJECT.search(subject))
 
-    The default is deliberately 'digest' (inverted 2026-09-18). It used to be 'single': anything
-    that did not look like a digest was assumed to be fully described by its subject. LinkedIn
-    then started sending digests titled "<Company> is hiring a <Role>" and "<Role> at <Company>";
-    21 arrived in one sweep, every one was classified single, none was opened, and ~75% of that
-    day's listings were lost while audit.py still printed OK. Misreading a digest as a single
-    loses listings silently. Misreading a single as a digest costs one get_thread and parses
-    correctly anyway. So when in doubt, open it."""
-    return "single" if subject and SINGLE_SUBJECT.search(subject) else "digest"
+
+def classify_alert_subject(subject) -> str:
+    """Every LinkedIn alert email is a 'digest': it must be opened and parsed for its listings.
+
+    There used to be a 'single' class for "You may be a fit for X's Y role" subjects, fully
+    described by the subject and screened without opening. By 2026-12 those emails carry several
+    jobs ("jobs that fit you"), so reading only the subject lost the rest. The single class is
+    retired (2026-12-11): every subject, including a missing one (search_threads with view
+    THREAD_VIEW_METADATA_ONLY omits it), is a digest. The 'single' value and the singles_*
+    fields stay in audit output for backward compatibility and are always zero.
+
+    History of the default: it was 'single' until 2026-09-18, when 21 digests titled
+    "<Company> is hiring a <Role>" or "<Role> at <Company>" were all classified single, none was
+    opened, and ~75% of that day's listings were lost while audit.py still printed OK.
+    Misreading a digest as a single loses listings silently; misreading a single as a digest
+    costs one get_thread. So when in doubt, open it."""
+    return "digest"
 
 
 def merge_subject(known: dict, tid, subject) -> None:

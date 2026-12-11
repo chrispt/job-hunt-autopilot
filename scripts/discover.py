@@ -61,7 +61,7 @@ def main(argv=None):
         seen[k] = r
         survivors.append(r)
     dd = dedup_query.dedup(survivors, rows)
-    dd["sql"] = dedup_query.sql_for(dd["new"])
+    dd["sql"] = dedup_query.sql_for(dd["new"], rows=rows)
     dd["sources"] = {"snapshot_rows": len(dedup_query.load(a.snapshot)), "recent_rows": len(dedup_query.load(a.recent))}
     with open(os.path.join(run_dir, "dedup.json"), "w", encoding="utf-8") as fh:
         json.dump(dd, fh, ensure_ascii=False, indent=1)
@@ -94,7 +94,7 @@ def main(argv=None):
         print(f"  - dup {d.get('company')} | {d.get('title')} == {d['duplicate_of']['role']} [{d['duplicate_of']['status']}]")
     needs_open = [n for n in dd["new"] if n.get("needs_open")]
     if needs_open:
-        print(f"- {len(needs_open)} single-job alert emails passed the subject screen and must be opened (get_thread) for their URL before scoring:")
+        print(f"- {len(needs_open)} alert emails were never opened. Every LinkedIn alert is a digest and must be opened (get_thread) for its listings before scoring:")
         for n in needs_open:
             print(f"  - thread {n['thread_id']}: {n['title']} | {n['company']}")
     print(f"- To score and create: {len(dd['new'])} rows -> {os.path.join(os.path.abspath(run_dir), 'to_score.json')}")
@@ -105,6 +105,7 @@ def main(argv=None):
     s = dd["sql"]
     print(f"\nConfirmation SQL ({s['distinct_companies']} companies, {s['in_list_size']} spellings). Run it ONCE; any returned row whose "
           f"normalized company+title matches a to_score row is a duplicate and must not be created:\n{s['sql']}")
+    dedup_query._print_expected(s)
 
 
 if __name__ == "__main__":

@@ -122,6 +122,75 @@ class PacketGate(unittest.TestCase):
         self.assertTrue(r["packet_eligible"])
 
 
+class ReferralAttribution(unittest.TestCase):
+    """2026-12-11: referral-match wrote a lowercase "Known contact: ... referral ask drafted"
+    line that notion_rows did not read, so queue_rank counted the row warm; a denied refer.me
+    request on a Source = Referral row counted warm too."""
+    LEGACY = "Known contact: Pat Doe (Director CX, Acme) \u2014 referral ask drafted 2026-12-02."
+    SENT = "Known contact: Pat Doe (Director CX, Acme).<br />Referral ask drafted 2026-12-02 (Pat Doe)<br />"            "Referral hold: ask sent 2026-12-03, apply by 2026-12-08 (Pat Doe)"
+
+    def c(self, **kw):
+        return queue_rank.classify(row("A", "AI PM", "AI PM", **kw), CFG, TODAY)
+
+    def test_legacy_draft_line_is_drafted_not_warm(self):
+        r = self.c(Notes=self.LEGACY)
+        self.assertFalse(r["warm"])
+        self.assertTrue(r["warm_path"])
+        self.assertEqual(r["warm_state"], "drafted")
+
+    def test_usable_contact_without_an_ask_is_a_path_not_warm(self):
+        r = self.c(Notes="Known contact: Pat Doe (Director CX, Acme).")
+        self.assertEqual((r["warm"], r["warm_path"], r["warm_state"]), (False, True, "contact"))
+
+    def test_confirmed_send_is_warm(self):
+        r = self.c(Notes=self.SENT, Source="Referral")
+        self.assertEqual((r["warm"], r["warm_state"]), (True, "sent"))
+        self.assertIn("Pat Doe", r["warm_reason"])
+
+    def test_received_referral_is_warm(self):
+        r = self.c(Notes=self.SENT + "<br />Referral received 2026-12-04: link")
+        self.assertEqual((r["warm"], r["warm_state"]), (True, "sent"))
+        self.assertIn("received", r["warm_reason"])
+
+    def test_owner_hold_lift_after_an_owed_ask_is_not_warm(self):
+        r = self.c(Notes="Referral ask drafted 2026-12-02 (Pat Doe)<br />Referral hold lifted 2026-12-03: not asking")
+        self.assertFalse(r["warm"])
+
+    def test_owner_hold_lift_after_a_send_stays_warm(self):
+        r = self.c(Notes=self.SENT + "<br />Referral hold lifted 2026-12-05: apply now")
+        self.assertTrue(r["warm"])
+
+    def test_denied_refer_me_on_a_source_referral_row_is_not_warm(self):
+        r = self.c(Source="Referral", Notes="Refer.me request sent 2026-12-01 \u2014 status: denied.")
+        self.assertEqual((r["warm"], r["warm_state"]), (False, "denied"))
+        self.assertFalse(r["warm_path"])
+
+    def test_denial_does_not_cancel_a_real_send(self):
+        r = self.c(Source="Referral", Notes="Refer.me request sent 2026-12-01 \u2014 status: denied.<br />" + self.SENT)
+        self.assertTrue(r["warm"])
+
+    def test_sparse_source_referral_keeps_current_behavior(self):
+        for notes in (None, "", "Remote role, scored 61."):
+            r = self.c(Source="Referral", Notes=notes)
+            self.assertEqual((r["warm"], r["warm_state"]), (True, "source_referral"), repr(notes))
+
+    def test_legacy_draft_on_a_source_referral_row_is_not_silently_downgraded(self):
+        r = self.c(Source="Referral", Notes=self.LEGACY)
+        self.assertEqual((r["warm"], r["warm_state"]), (True, "source_referral"))
+
+    def test_modern_owed_ask_on_a_source_referral_row_stays_cold(self):
+        r = self.c(Source="Referral", Notes="Referral ask drafted 2026-12-02 (Pat Doe)")
+        self.assertEqual((r["warm"], r["warm_state"]), (False, "drafted"))
+
+    def test_weekly_target_counts_only_the_sent_one(self):
+        rows = [row("legacy", "AI PM", "AI PM", Notes=self.LEGACY, **{"Date Applied": "2026-12-01"}),
+                row("sent", "AI PM", "AI PM", Notes=self.SENT, **{"Date Applied": "2026-12-01"}),
+                row("denied", "AI PM", "AI PM", Source="Referral", Notes="Refer.me request sent 2026-11-20 \u2014 status: denied.",
+                    **{"Date Applied": "2026-12-01"})]
+        res = queue_rank.weekly_target(rows, CFG, TODAY, SIDE)
+        self.assertEqual([r["company"] for r in res["rows"]], ["sent"])
+
+
 class WeeklyTarget(unittest.TestCase):
     WARM = "Referral hold: ask sent 2026-11-25, apply by 2026-11-30 (Pat)"
 

@@ -26,6 +26,8 @@ catalogue.
 | Days Since Applied | formula | `dateBetween(now(), prop("Date Applied"), "days")` |
 | Track Tier | formula | queue sort key: 0 for your first-choice track, 2 for a track you only want with a warm path, 1 for everything else; a blank Track falls back to title patterns. See "Queue ranking" below |
 | Title Tier | formula | 1 when Role carries a level word (senior, sr, principal, staff, lead, director, head), else 0 |
+| Company Size | select | 1-50 · 51-200 · 201-1000 · 1001-5000 · 5001-10000 · 10001+ (headcount band of the hiring brand; option names cannot contain commas). See "Company size convention" |
+| Size Source | select | LinkedIn · Indeed · Posting · Estimate (where the band came from; Estimate is model knowledge and is reported apart) |
 | Recruiter Name / Recruiter LinkedIn / Resume URL / Cover Letter URL | text / url | |
 
 **Status must be set explicitly on every create.** The connector's create path applies no UI
@@ -53,9 +55,30 @@ Results carry every property and spill to a file; pipe that file through
 | ⚙ Added last 7 days | `added_last_7_days` | Created ≥ today−7 (date refreshed each run) |
 | ⚙ Age-out candidates | `age_out_candidates` | To Apply, Packet Ready empty, (Created ≤ today−60 OR (Created ≤ today−45 AND Match < 70)) |
 | ⚙ Snapshot slice | `snapshot_slice` | Created within a date window (rewritten per slice) |
+| ⚙ Size missing | `size_missing` | Date Applied is not empty AND Company Size is empty; Date Applied asc |
 
 The view DSL has no relative dates, so the windowed views carry an absolute date the sweep
 rewrites at Step 0 with `notion-update-view`.
+
+## Company size convention
+
+Company Size and Size Source record how big the employer is, so the funnel review can report
+the interview rate by company size.
+
+- **Bands, not numbers:** `1-50`, `51-200`, `201-1000`, `1001-5000`, `5001-10000`, `10001+`.
+  `scripts/company_size.py band "<text>"` maps source text (including LinkedIn's finer
+  buckets) to a band and returns nothing for a range that covers two bands. Band edges,
+  labels, `min_n` and the collapsed grouping live in `data/screens.json` "company_size".
+- **Size the hiring brand as the source lists it,** not a parent company.
+- **Applied rows only.** Rows you never applied to stay empty.
+- **Size Source:** `LinkedIn` (company page), `Indeed` (`get_company_data`), `Posting`
+  (headcount stated in the job posting), `Estimate` (model knowledge, only when the band is
+  not in doubt).
+- **Written only to the two properties,** never to Notes.
+- **Reporting:** sourced sizes are the headline; Estimate and Unknown are separate rows, so
+  the rows add up to the applied total. An application counts as interviewed when it has an
+  Interview Date or its Status is Interviewing or Offer, even if it was rejected later.
+  Report "x of n" and never a bare percentage for a band under `min_n` applications.
 
 ## The sweep aggregate (one SQL call per run)
 
@@ -98,7 +121,20 @@ compute age from `Created`.
   open; an old `Referral hold: ask drafted` line counts as ask owed.
   `scripts/notion_rows.py --referral` reads the state. `queue_rank.py --target` counts warm
   first-choice-track applications this Monday-to-Sunday week against
-  `ranking.targets.warm_ai_pm_per_week`.
+  `ranking.targets.warm_ai_pm_per_week`. Each row's `warm_state` (sent, hiring_team,
+  source_referral, drafted, contact, denied, none) says why it is or is not warm: a drafted ask,
+  a bare contact and a denied refer.me request are not.
+- **Needs a decision from you:** when `apply-prep` declines a role for a reason only you can
+  settle (a relocation, a salary below your floor), it appends `Needs the candidate
+  <YYYY-MM-DD>: <reason>` to Notes and skips the row from then on; `queue_rank.py` marks it
+  `packet_eligible` false with reason "decision", and the morning report lists such rows once
+  for a yes or no. Your answer is a `Needs the candidate resolved <date>: <call>` line. The last line decides.
+- **Packet backlog cap:** `ranking.packet_backlog_max` (10) in `data/screens.json`. At the cap
+  `apply-prep` builds only warm or first-choice-track packets and proposes Withdrawn or Aged
+  Out for dead or stale old packets without writing them. `queue_rank.py --submit-list` prints
+  the submit-next list (warm first, then track, newest posting, oldest packet; top 5). A packet
+  is ready only when its PDF check finished; otherwise Packet Ready stays empty and Notes carry
+  `Packet incomplete <date>: <what is missing>`.
   Formulas: `Track Tier = ifs(prop("Track") == "<tier 0 track>", 0, prop("Track") == "<tier 2
   track>", 2, !empty(prop("Track")), 1, 1)`; `Title Tier = if(test(lower(prop("Role")),
   "\\b(senior|sr|principal|staff|lead|director|head)\\b"), 1, 0)`.

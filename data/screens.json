@@ -33,7 +33,7 @@
     "tracks": ["Side Gig"]
   },
   "ranking": {
-    "_comment": "Queue order read by scripts/queue_rank.py and mirrored by the Notion formula properties Track Tier and Title Tier behind the Ranked queue view (context/notion-schema.md, Queue ranking convention). Order: track tier, then title tier, then standouts, then newest Created first, then Priority. Tier 0 = AI PM, 1 = everything else, 2 = Enablement / Adoption. A blank Track falls back to the role-title patterns. Senior-level titles are demoted in the order, never screened out.",
+    "_comment": "Queue order read by scripts/queue_rank.py and mirrored by the Notion formula properties Track Tier and Title Tier behind the Ranked queue view (context/notion-schema.md, Queue ranking convention). Order: track tier, then title tier, then standouts, then newest Created first, then Priority. Tier 0 = AI PM, 1 = everything else, 2 = Enablement / Adoption. A blank Track falls back to the role-title patterns. Senior-level titles are demoted in the order, never screened out. packet_backlog_max (added 2026-12-11): when this many usable, unsubmitted packets are already ready, apply-prep builds only warm or AI PM tier-0 packets and spends the rest of the run re-checking the oldest packets; submit_list_size is how many packets the morning report lists as submit next.",
     "track_tiers": {"0": ["AI PM"], "2": ["Enablement"]},
     "title_ai_patterns": ["\\b(ai|ml|llm|agentic|generative ai|machine learning)\\b"],
     "title_product_patterns": ["product"],
@@ -41,7 +41,28 @@
     "level_demote_patterns": ["\\b(senior|sr|principal|staff|lead|director|head)\\b"],
     "cold_enablement_packets": false,
     "ghost_after_days": 30,
-    "targets": {"warm_ai_pm_per_week": 2}
+    "targets": {"warm_ai_pm_per_week": 2},
+    "packet_backlog_max": 10,
+    "submit_list_size": 5
+  },
+  "company_size": {
+    "_comment": "Company size bands read by scripts/company_size.py (added 2026-12-05, plugin 0.9.0). The band names are the Notion Company Size select options, which cannot contain commas; label is the display form. exact_sources are bands stated by a source and make up the headline report; estimate_source is model knowledge and is reported apart. A band with fewer than min_n sourced applications is marked too few to read, and the report then adds the collapsed three-group table. Rules: context/notion-schema.md, Company size convention.",
+    "bands": [
+      {"name": "1-50", "min": 1, "max": 50, "label": "1-50"},
+      {"name": "51-200", "min": 51, "max": 200, "label": "51-200"},
+      {"name": "201-1000", "min": 201, "max": 1000, "label": "201-1,000"},
+      {"name": "1001-5000", "min": 1001, "max": 5000, "label": "1,001-5,000"},
+      {"name": "5001-10000", "min": 5001, "max": 10000, "label": "5,001-10,000"},
+      {"name": "10001+", "min": 10001, "max": null, "label": "10,001+"}
+    ],
+    "exact_sources": ["LinkedIn", "Indeed", "Posting"],
+    "estimate_source": "Estimate",
+    "min_n": 20,
+    "collapsed": [
+      {"label": "Up to 200", "bands": ["1-50", "51-200"]},
+      {"label": "201-5,000", "bands": ["201-1000", "1001-5000"]},
+      {"label": "5,001+", "bands": ["5001-10000", "10001+"]}
+    ]
   },
   "age_out": {
     "_comment": "Standing-queue lifecycle policy read by scripts/age_out.py, not the intake screen above. Added 2026-09-10 when the one-off hybrid pass (runs/2026-09-10/ageout_hybrid_result.json) was productized into funnel-review step 5.",

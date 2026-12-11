@@ -62,12 +62,12 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(len(self.out["indeed_missing"]), 1)
 
     def test_unopened_digest_detected(self):
-        self.assertEqual(self.out["digests_returned"], 2)
+        # "You may be a fit" mail is a digest too since 2026-12-11, so s1 is returned and unopened
+        self.assertEqual(self.out["digests_returned"], 3)
         self.assertEqual(self.out["digests_opened"], 1)
-        self.assertEqual(len(self.out["digests_unopened"]), 1)
+        self.assertEqual(len(self.out["digests_unopened"]), 2)
         self.assertEqual(self.out["digests"]["d1"]["listings"], 1)
-        # single-job recommendation mail is counted separately and does not fail coverage
-        self.assertEqual(self.out["singles_returned"], 1)
+        self.assertEqual(self.out["singles_returned"], 0)
         self.assertEqual(self.out["singles_opened"], 0)
 
     def test_provenance_and_null_status(self):
@@ -138,11 +138,27 @@ class ClassifyAlertSubject(unittest.TestCase):
     """Every subject shape seen on the 2026-09-18 sweep, where 21 of 25 alert threads were
     misclassified as singles and never opened."""
 
-    def test_only_you_may_be_a_fit_is_single(self):
-        self.assertEqual(audit.classify_alert_subject(
-            "You may be a fit for AHEAD‘s Principal Consultant, Internal AI role"), "single")
-        self.assertEqual(audit.classify_alert_subject(
-            "You may be a fit for TE Connectivity’s Sr Dr, AI Transformation role"), "single")
+    def test_you_may_be_a_fit_is_a_digest_since_2026_12_11(self):
+        """These emails now carry several jobs, so the single class is retired: every alert is
+        opened and parsed. The shape is still recognizable through is_single_subject."""
+        for subject in ("You may be a fit for AHEAD‘s Principal Consultant, Internal AI role",
+                        "You may be a fit for TE Connectivity’s Sr Dr, AI Transformation role",
+                        "Jobs that fit you at Acme and 5 more companies"):
+            with self.subTest(subject=subject):
+                self.assertEqual(audit.classify_alert_subject(subject), "digest")
+        self.assertTrue(audit.is_single_subject("You may be a fit for AHEAD‘s Principal Consultant, Internal AI role"))
+        self.assertFalse(audit.is_single_subject("MUFG is hiring a AI Risk Governance Director"))
+
+    def test_unopened_you_may_be_a_fit_fails_coverage(self):
+        recs = [rec("assistant", [{"type": "tool_use", "id": "s", "name": "mcp__g__search_threads", "input": {"query": "x"}}], "2026-12-11T12:00:01Z"),
+                rec("user", [{"type": "tool_result", "tool_use_id": "s", "content": json.dumps({"threads": [
+                    {"id": "f1", "messages": [{"sender": "jobalerts-noreply@linkedin.com",
+                                               "subject": "You may be a fit for Acme’s Head of AI role"}]}]})}], "2026-12-11T12:00:02Z")]
+        out = audit.audit(recs, queries(), mode="skip")
+        self.assertEqual(out["digests_returned"], 1)
+        self.assertEqual(len(out["digests_unopened"]), 1)
+        self.assertEqual(out["singles_returned"], 0)
+        self.assertFalse(out["ok"])
 
     def test_everything_else_is_a_digest(self):
         for subject in (
@@ -173,12 +189,14 @@ class SweepSkillProse(unittest.TestCase):
     def test_prose_does_not_call_role_at_company_a_single(self):
         text = " ".join(open(self.SKILL, encoding="utf-8").read().split())
         a = text.index("LinkedIn alerts.")
-        step2 = text[a:a + 1600]
+        step2 = text[a:a + 1800]
         self.assertIn("You may be a fit for", step2)
-        # the only single-job form; every other subject shape must be described as a digest
+        # since 2026-12-11 there is no single-job class: "You may be a fit" mail is opened like the rest
         self.assertNotIn("single-job recommendation emails yet", step2)
+        self.assertIn("no exceptions", step2)
+        self.assertIn("that class is retired", step2)
         # any "<Role> at <Company>" example must come after the sentence that makes it a digest
-        decl = step2.find("Every other subject is a multi-listing digest")
+        decl = step2.find("Every subject is a multi-listing digest")
         self.assertNotEqual(decl, -1)
         i = step2.find("<Role> at <Company>")
         if i != -1:
@@ -218,7 +236,7 @@ class MetadataOnlyThreads(unittest.TestCase):
     def test_later_subjectless_record_keeps_known_subject_and_kind(self):
         self.assertTrue(self.out["digests"]["d3"]["subject"].startswith("“Customer Success Manager”"))
         self.assertEqual(self.out["digests"]["d3"]["kind"], "digest")
-        self.assertEqual(self.out["digests"]["s2"]["kind"], "single")
+        self.assertEqual(self.out["digests"]["s2"]["kind"], "digest")
 
     def test_is_hiring_a_subject_is_a_digest(self):
         """2026-09-18: "<Company> is hiring a <Role>" is a six-listing digest, not a single-job
@@ -235,11 +253,11 @@ class MetadataOnlyThreads(unittest.TestCase):
         self.assertTrue(self.out["digests"]["d5"]["opened"])
 
     def test_counts_and_render_do_not_crash(self):
-        self.assertEqual(self.out["digests_returned"], 4)
+        self.assertEqual(self.out["digests_returned"], 5)
         self.assertEqual(self.out["digests_opened"], 1)
-        self.assertEqual(self.out["singles_returned"], 1)
-        self.assertEqual(len(self.out["singles_unopened"]), 1)
-        self.assertIn("UNOPENED 3", audit.render(self.out))
+        self.assertEqual(self.out["singles_returned"], 0)
+        self.assertEqual(self.out["singles_unopened"], [])
+        self.assertIn("UNOPENED 4", audit.render(self.out))
 
 
 def failed_create_then_retry():

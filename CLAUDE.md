@@ -17,7 +17,8 @@ and slash commands only call in.
 
 `scripts/` does the mechanical work: `audit.py` (what a run actually did, from the transcript),
 `discover.py` (transcript → screened, deduped candidates), `screen.py`, `dedup_query.py`,
-`parse_linkedin_digest.py`, `normalize.py`, `notion_rows.py`, `lock.py`, `snapshot_build.py`.
+`parse_linkedin_digest.py`, `normalize.py`, `notion_rows.py`, `lock.py`, `snapshot_build.py`,
+`company_size.py` (company size bands and the interview rate by company size).
 Stdlib only; run `python -m unittest discover -s scripts/tests` after any change. Rules the
 scripts apply live in `data/queries.json`, `data/screens.json`, `data/exclusions.md`.
 

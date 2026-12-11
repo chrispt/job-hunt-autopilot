@@ -44,7 +44,7 @@ class Dedup(unittest.TestCase):
         self.assertIn("voda ai", s["in_list"])
         self.assertIn("REPLACE(Company, '❌', '')", s["sql"])
 
-    def test_epam_escaped_pipe_title_is_a_duplicate(self):
+    def test_escaped_pipe_title_is_a_duplicate(self):
         rows = [{"Company": "Example Systems", "Role": "Senior Product Manager \\| Applied AI", "Status": "To Apply", "Job URL": ""}]
         res = dedup_query.dedup([{"company": "Example Systems", "title": "Senior Product Manager | Applied AI"}], rows)
         self.assertEqual(len(res["duplicate"]), 1)
